@@ -1,6 +1,6 @@
-# Sangam · v0.1
+# Sangam · v0.2
 
-A mobile chat room for Priya and Rahul at Sharma General Store. This first version tests live conversation and recovery from network interruptions before adding agents.
+A mobile chat room for Priya and Rahul at Sharma General Store. Messages survive network interruptions and server restarts.
 
 ## Run locally
 
@@ -21,12 +21,27 @@ The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobi
 flowchart LR
   A[Priya] -->|POST /messages| S[Fastify]
   B[Rahul] -->|POST /messages| S
-  S --> M[In-memory history]
+  S --> M[SQLite message history]
   S -->|GET /events · SSE| A
   S -->|GET /events · SSE| B
 ```
 
-On first connection the stream sends the latest 30 messages. GET /messages?before=31 fetches the preceding page. On reconnect the browser sends Last-Event-ID so the server can replay missing messages. A new server session resets the stream with a snapshot. A retry uses the same sender and UUID as the original POST. Editing a failed send creates a new message, so use Retry when delivery is uncertain.
+On first connection the stream sends the latest 30 messages. GET /messages?before=31 fetches the preceding page. On reconnect the browser sends Last-Event-ID so the server can replay missing messages. After a restart or more than 30 missed events, the stream resets with the latest 30 messages. Use Load earlier messages for older history. A retry uses the same sender and UUID as the original POST. Editing a failed send creates a new message, so use Retry when delivery is uncertain.
+
+## Local storage
+
+The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history is plain text on disk. The database and journal files are ignored by Git.
+
+To test persistence, send a message, stop the server with Ctrl+C, run `npm run dev` again and refresh both tabs. The same message should still be visible. Use one server per database.
+
+To start an empty demo without deleting existing history, stop the server and choose a new unused filename in PowerShell.
+
+```powershell
+$env:SANGAM_DB = "data/fresh-demo.sqlite"
+npm run dev
+```
+
+After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to restore the default. Keep custom files under data and outside the production assets in dist. Tests use isolated databases.
 
 ## Verify
 
@@ -36,6 +51,6 @@ On first connection the stream sends the latest 30 messages. GET /messages?befor
 
 ## Limits and next step
 
-Local demo only. Anyone can select either identity. Refresh retains server history, but unsent drafts live in the tab and a server restart loses all messages. History and retry keys grow in memory. SQLite persistence is planned for v0.2. No OTP, AI, private chats or approvals yet.
+Local demo only. Anyone can select either identity. Only saved messages persist. Refreshing the tab clears unsent drafts. Mobile login with mock OTP is planned for v0.3. No OTP, AI, private chats or approvals yet.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

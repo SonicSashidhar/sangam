@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Send, Message } from "../src/chat.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../src/app.ts";
@@ -85,4 +89,41 @@ test("SSE reconnect replays only missed messages and resets stale cursors", asyn
   assert.match(resumed, /second/);
   assert.doesNotMatch(resumed, /first/);
   assert.match(await firstFrame("old:1"), /event: snapshot/);
+});
+
+test("32 messages keep their order, timestamps and retry keys across restart", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sangam-"));
+  const path = join(dir, "chat.sqlite");
+  let app = createApp(path);
+  t.after(async () => {
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const post = (payload: Send) =>
+    app.inject({ method: "POST", url: "/messages", payload });
+  const sent: Message[] = [];
+  for (let i = 1; i <= 32; i++) {
+    const response = await post({
+      sender: i % 2 ? "Priya" : "Rahul",
+      id: crypto.randomUUID(),
+      text: "संदेश " + i,
+    });
+    assert.equal(response.statusCode, 201);
+    sent.push(response.json());
+  }
+  await app.close();
+  app = createApp(path);
+  const { id, sender, text } = sent[0];
+  const retry = await post({ id, sender, text });
+  assert.equal(retry.statusCode, 200);
+  assert.deepEqual(retry.json(), sent[0]);
+  assert.equal((await post({ id, sender, text: "different" })).statusCode, 409);
+  const latest = (await app.inject("/messages")).json<Message[]>();
+  const older = (await app.inject("/messages?before=" + latest[0].seq)).json<
+    Message[]
+  >();
+  assert.equal(latest.length, 30);
+  assert.equal(older.length, 2);
+  assert.deepEqual([...older, ...latest], sent);
+  assert.equal((await app.inject("/messages?before=abc")).statusCode, 400);
 });

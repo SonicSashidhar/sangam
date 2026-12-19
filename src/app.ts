@@ -1,14 +1,15 @@
 import Fastify from "fastify";
 import type { ServerResponse } from "node:http";
-import { users, limit, key, type Message, type Send } from "./chat.ts";
+import { users, limit, type Message, type Send } from "./chat.ts";
 
-export function createApp() {
+import { openMessages } from "./messages.ts";
+export function createApp(path = ":memory:") {
   const app = Fastify({
     bodyLimit: 8192,
     ajv: { customOptions: { coerceTypes: false } },
   });
-  const history: Message[] = [];
-  const byId = new Map<string, Message>();
+  const store = openMessages(path);
+  app.addHook("onClose", async () => store.close());
   const streams = new Set<ServerResponse>();
   const epoch = crypto.randomUUID();
   const frame = (m: Message) =>
@@ -18,11 +19,13 @@ export function createApp() {
     "/messages",
     async ({ query }, reply) => {
       reply.header("Cache-Control", "no-store");
-      const end = Math.max(
-        0,
-        Math.min(history.length, (Number(query.before) || Infinity) - 1),
-      );
-      return history.slice(Math.max(0, end - 30), end);
+      const before = Number(query.before);
+      if (
+        query.before !== undefined &&
+        (!Number.isSafeInteger(before) || before < 1)
+      )
+        return reply.code(400).send({ error: "Invalid cursor" });
+      return store.page(query.before === undefined ? undefined : before);
     },
   );
 
@@ -47,21 +50,11 @@ export function createApp() {
       },
     },
     async ({ body }, reply) => {
-      const { id, sender, text } = body;
-      const old = byId.get(key(body));
-      if (old)
-        return old.text === text
-          ? old
+      const { message, created } = store.save(body);
+      if (!created)
+        return message.text === body.text
+          ? message
           : reply.code(409).send({ error: "Message ID reused" });
-      const message = {
-        id,
-        sender,
-        text,
-        seq: history.length + 1,
-        time: Date.now(),
-      };
-      history.push(message);
-      byId.set(key(message), message);
       for (const stream of streams) stream.write(frame(message));
       return reply.code(201).send(message);
     },
@@ -79,22 +72,26 @@ export function createApp() {
       ":",
     );
     // Snapshot and subscription share a synchronous turn so initial messages cannot fall in a gap.
-    if (
+    const latest = store.latest();
+    const missed =
       session === epoch &&
       Number.isSafeInteger(+seq) &&
       +seq >= 0 &&
-      +seq <= history.length
-    ) {
+      +seq <= latest
+        ? store.after(+seq)
+        : null;
+    // Bound reconnect traffic. Older messages remain available through pagination.
+    if (missed && missed.length <= 30) {
       stream.write(": connected\n\n");
-      for (const m of history.slice(+seq)) stream.write(frame(m));
+      for (const m of missed) stream.write(frame(m));
     } else {
       stream.write(
         "event: snapshot\nid: " +
           epoch +
           ":" +
-          history.length +
+          latest +
           "\ndata: " +
-          JSON.stringify(history.slice(-30)) +
+          JSON.stringify(store.page()) +
           "\n\n",
       );
     }

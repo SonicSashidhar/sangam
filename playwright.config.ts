@@ -8,5 +8,9 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:4173",
     viewport: { width: 360, height: 640 },
   },
-  webServer: { command: "npm run start", port: 4173, env: { PORT: "4173" } },
+  webServer: {
+    command: "npm run start",
+    port: 4173,
+    env: { PORT: "4173", SANGAM_DB: ":memory:" },
+  },
 });

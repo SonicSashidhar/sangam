@@ -59,3 +59,9 @@ These are internal engineering targets. The assignment supplies the 360 px requi
 | Idle and repeat traffic | Inspect a minute of idle traffic and a warm reload. Expect no polling, no repeated full history and cached unchanged assets. |
 
 See the [v0.1 measurements](../CHANGELOG.md). Revisit these decisions if later milestones exceed the budgets.
+
+## ADR 002 — Persist messages before confirming delivery
+
+**Accepted in v0.2.** Use Node’s built-in SQLite driver and prepared statements for the single-room demo. This keeps setup to npm and one local file. Synchronous queries block the Node event loop, so reads are indexed and bounded. Revisit this choice before running several processes or handling heavy write traffic.
+
+The database enforces uniqueness on room, sender and client message ID. A successful insert commits before publication. A duplicate returns the saved message only if the text matches. The server uses stored sequence numbers to order messages even when timestamps tie. Live connections remain in memory. A new process issues a new stream epoch so reconnecting clients reload the latest page from disk.

@@ -1,6 +1,6 @@
 import { createApp } from "./app.ts";
 import { resolve } from "node:path";
-const app = createApp();
+const app = createApp(process.env.SANGAM_DB || "data/sangam.sqlite");
 if (process.argv.includes("--production")) {
   await app.register(import("@fastify/compress"), {
     threshold: 256,
@@ -20,7 +20,20 @@ if (process.argv.includes("--production")) {
 } else {
   const { createServer } = await import("vite");
   const vite = await createServer({
-    server: { middlewareMode: true, hmr: { server: app.server } },
+    server: {
+      fs: {
+        deny: [
+          ".env",
+          ".env.*",
+          "*.{crt,pem}",
+          "**/.git/**",
+          "**/data/**",
+          "**/*.sqlite*",
+        ],
+      },
+      middlewareMode: true,
+      hmr: { server: app.server },
+    },
   });
   await app.register(import("@fastify/middie"));
   app.use((req, res, next) =>

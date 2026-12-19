@@ -1,6 +1,6 @@
 # ADR 001 — A small web client for shared chat
 
-**Status** Proposed before v0.1 · **Source** Agent ecosystem chat platform, pp. 1–3 and 6–10
+**Status** Accepted for v0.1 · **Source** Agent ecosystem chat platform, pp. 1–3 and 6–10
 
 ## Decision
 
@@ -58,4 +58,4 @@ These are internal engineering targets. The assignment supplies the 360 px requi
 | Dropped connection | Use two clients. Disconnect one, send from the other, reconnect and check ordering and duplicates. Interrupt a POST after commit, then retry. Verify one stored message and one visible bubble. |
 | Idle and repeat traffic | Inspect a minute of idle traffic and a warm reload. Expect no polling, no repeated full history and cached unchanged assets. |
 
-No application has been built or tested yet. Only the renderer comparison has been measured. Record the first application measurements with the v0.1 changelog and revisit the choice if the budgets are missed.
+See the [v0.1 measurements](../CHANGELOG.md). Revisit these decisions if later milestones exceed the budgets.

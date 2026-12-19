@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3 — Phone sign-in and profiles
+
+- Replaced the identity selector with a fixed demo OTP and a one-time display name setup. Users can edit their names and log out. Mobile numbers are read-only.
+- Added persistent 30-day sessions, authenticated history and live streams. The server supplies sender IDs. A rename updates earlier messages without changing ownership.
+- Migrated existing Priya and Rahul history to stable IDs. Checks against a local v0.2 backup matched all five records and found no broken foreign keys.
+
+### Verification
+
+Six Node tests and five Chrome tests passed. Checks included invalid phone and OTP handling, sender rejection, logout across tabs, independent logins, returning profiles, and delivery after a server restart. At 360 × 640 the median cold load to authenticated text entry was 1.735 seconds over five throttled runs. Vite estimated 9.60 kB gzipped JS and 11.51 kB total compressed assets. Physical Android testing remains open.
+
+### Limitations
+
+Mock code only, no mobile ownership check. All accounts can access the shared demo room. Language preferences are deferred. Next up is room membership in v0.4.
+
 ## v0.2 — Persistent messages
 
 - Added automatic SQLite setup, persistent message order and timestamps, and 30-message history pages. A server restart restores the latest page.

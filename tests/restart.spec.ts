@@ -1,3 +1,4 @@
+import { login } from "./login";
 import { test, expect } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -5,7 +6,7 @@ import { createInterface } from "node:readline";
 
 test("both phones recover after the server stops between commit and retry", async ({
   page,
-  context,
+  browser,
 }, info) => {
   const db = info.outputPath("restart.sqlite");
   const start = async (port: string) => {
@@ -33,12 +34,11 @@ test("both phones recover after the server stops between commit and retry", asyn
   };
   let server = await start("0");
   try {
-    const other = await context.newPage();
-    for (const tab of [page, other]) {
-      await tab.goto(server.url);
-      await expect(tab.getByText("Connected")).toBeVisible();
-    }
-    await other.getByRole("button", { name: "Rahul" }).click();
+    const other = await browser.newPage({
+      viewport: { width: 360, height: 640 },
+    });
+    await login(page, server.url);
+    await login(other, server.url, "9000000002");
     await other.route(
       "**/messages",
       async (route) => {
@@ -65,6 +65,7 @@ test("both phones recover after the server stops between commit and retry", asyn
     await other.reload();
     await expect(other.locator("article")).toHaveCount(2);
     await expect(other.locator("article.mine")).toHaveCount(1);
+    await other.close();
   } finally {
     await server.stop();
   }

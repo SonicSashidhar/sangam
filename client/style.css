@@ -73,10 +73,7 @@ nav {
   background: white;
   border-bottom: 1px solid #183f3117;
 }
-nav div {
-  background: #edf2ef;
-  border-radius: 24px;
-}
+
 button {
   font: 600 14px system-ui;
   color: #245846;
@@ -87,15 +84,8 @@ button {
   border-radius: 24px;
   padding: 0 18px;
 }
-[aria-pressed="true"] {
-  background: #d1ebdc;
-  box-shadow: inset 0 0 0 1px #90bda6;
-}
 button:disabled {
   cursor: default;
-}
-nav button:disabled[aria-pressed="false"] {
-  opacity: 0.55;
 }
 .list {
   overflow: auto;
@@ -237,5 +227,119 @@ form button:disabled {
   section svg,
   section p {
     display: none;
+  }
+}
+nav button {
+  max-width: 52%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #edf5ef;
+}
+.account {
+  padding: 24px;
+  overflow: auto;
+  align-items: center;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -1px;
+  margin: auto 0 22px;
+}
+.card {
+  width: min(100%, 390px);
+  margin: 0 0 auto;
+  padding: 24px;
+  background: white;
+  border: 1px solid #dfe6de;
+  border-radius: 22px;
+  box-shadow: 0 8px 26px #234b4009;
+}
+.account h1 {
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: -0.6px;
+}
+.account p {
+  margin: 10px 0 24px;
+  max-width: none;
+}
+.account form {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.account label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.account input,
+.field {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  font: 400 16px system-ui;
+  color: #173f34;
+  padding: 12px;
+  border: 1px solid #adbbb4;
+  border-radius: 12px;
+  margin-top: 7px;
+}
+.field {
+  padding: 0 12px;
+}
+.field input {
+  margin: 0;
+  border: none;
+  background: none;
+}
+.field span {
+  padding-right: 12px;
+  border-right: 1px solid #d6dfd8;
+}
+.account input:read-only {
+  background: #f3f6f3;
+}
+.account form button {
+  width: 100%;
+  border-radius: 12px;
+  font-size: 16px;
+}
+aside {
+  font-size: 13px;
+  background: #f4f6ed;
+  padding: 12px;
+  margin-top: 18px;
+  border-radius: 10px;
+  color: #405a4d;
+  line-height: 1.6;
+}
+aside strong {
+  letter-spacing: 1px;
+}
+.actions {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+.actions button:last-child {
+  color: #9b3414;
+}
+section h2 {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+@media (max-width: 390px) {
+  .account {
+    padding: 16px;
+  }
+  .card {
+    padding: 20px;
   }
 }

@@ -65,3 +65,11 @@ See the [v0.1 measurements](../CHANGELOG.md). Revisit these decisions if later m
 **Accepted in v0.2.** Use Node’s built-in SQLite driver and prepared statements for the single-room demo. This keeps setup to npm and one local file. Synchronous queries block the Node event loop, so reads are indexed and bounded. Revisit this choice before running several processes or handling heavy write traffic.
 
 The database enforces uniqueness on room, sender and client message ID. A successful insert commits before publication. A duplicate returns the saved message only if the text matches. The server uses stored sequence numbers to order messages even when timestamps tie. Live connections remain in memory. A new process issues a new stream epoch so reconnecting clients reload the latest page from disk.
+
+## ADR 003 — Server-owned identity and editable profiles
+
+**Accepted in v0.3.** Use a fixed mock OTP for the local assignment. A five-minute challenge binds profile creation to the number entered. Returning numbers load the existing profile. The interface stays English-only until the core chat and human approval flows work.
+
+The browser sends an opaque random session token in an HTTP-only SameSite Strict cookie. SQLite stores its SHA-256 digest and a 30-day expiry. HTTP requests and EventSource use the same cookie. Logout deletes the session and closes its live streams. Other sessions remain active. A public deployment would require real phone verification, HTTPS with secure cookies, abuse controls and room access rules.
+
+Display names can change. Messages reference a stable user ID and query the current name for display. The migration maps the two legacy senders in a transaction and fails on an unknown legacy identity. User records contain no global admin flag. Room membership belongs in v0.4.

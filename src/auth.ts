@@ -1,0 +1,152 @@
+import cookie from "@fastify/cookie";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { DatabaseSync } from "node:sqlite";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { User } from "./chat.ts";
+
+type Identity = User & { expires: number };
+declare module "fastify" {
+  interface FastifyRequest {
+    account: Identity | null;
+  }
+}
+const hash = (s = "") => createHash("sha256").update(s).digest("hex");
+const token = () => randomBytes(32).toString("hex");
+const options = { httpOnly: true, sameSite: "strict", path: "/" } as const;
+const lifetime = 30 * 86400;
+const field = (body: unknown, key: string) => {
+  const value = (body as Record<string, unknown> | null)?.[key];
+  return typeof value === "string" ? value.trim() : "";
+};
+function nameOf(body: unknown) {
+  const name = field(body, "name");
+  return name.length <= 40 && !/[\x00-\x1f\x7f]/.test(name) ? name : "";
+}
+export function registerAuth(
+  app: FastifyInstance,
+  db: DatabaseSync,
+  endSession: (id: string) => void,
+  rename: (user: User) => void,
+) {
+  app.register(cookie);
+  app.decorateRequest("account", null);
+  const lookup = db.prepare(
+    "SELECT users.*,sessions.expires FROM sessions JOIN users ON users.id=sessions.user_id WHERE hash=? AND expires>?",
+  );
+  const byPhone = db.prepare("SELECT * FROM users WHERE phone=?");
+  const challenge = db.prepare(
+    "SELECT * FROM challenges WHERE hash=? AND expires>?",
+  );
+  const forget = (req: FastifyRequest) => {
+    const id = hash(req.cookies.sangam);
+    db.prepare("DELETE FROM sessions WHERE hash=?").run(id);
+    endSession(id);
+  };
+  function login(req: FastifyRequest, reply: FastifyReply, user: User) {
+    forget(req);
+    db.prepare("DELETE FROM challenges WHERE hash=?").run(
+      hash(req.cookies.challenge),
+    );
+    const secret = token();
+    db.prepare("INSERT INTO sessions VALUES(?,?,?)").run(
+      hash(secret),
+      user.id,
+      Date.now() + lifetime * 1000,
+    );
+    reply
+      .clearCookie("challenge", options)
+      .setCookie("sangam", secret, { ...options, maxAge: lifetime });
+    return user;
+  }
+  app.addHook("preHandler", async (req, reply) => {
+    const path = req.routeOptions.url;
+    if (!path || !/^\/(auth\/|users\/|messages$|events$)/.test(path)) return;
+    reply.header("Cache-Control", "no-store");
+    if (req.headers["sec-fetch-site"] === "cross-site")
+      return reply.code(403).send();
+    if (
+      [
+        "/auth/request-otp",
+        "/auth/verify-otp",
+        "/auth/complete-profile",
+      ].includes(path)
+    )
+      return;
+    const user = lookup.get(hash(req.cookies.sangam), Date.now()) as
+      Identity | undefined;
+    if (!user) return reply.code(401).send({ error: "Please sign in again." });
+    req.account = user;
+  });
+  app.post("/auth/request-otp", async (req, reply) => {
+    const phone = field(req.body, "phone")
+      .replace(/[ -]/g, "")
+      .replace(/^\+91/, "");
+    if (!/^[6-9]\d{9}$/.test(phone))
+      return reply
+        .code(400)
+        .send({ error: "Enter a valid 10-digit Indian mobile number." });
+    db.prepare("DELETE FROM challenges WHERE expires<=? OR hash=?").run(
+      Date.now(),
+      hash(req.cookies.challenge),
+    );
+    db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
+    const code = token();
+    db.prepare("INSERT INTO challenges(hash,phone,expires) VALUES(?,?,?)").run(
+      hash(code),
+      phone,
+      Date.now() + 300000,
+    );
+    reply.setCookie("challenge", code, { ...options, maxAge: 300 });
+    return { phone };
+  });
+  app.post("/auth/verify-otp", async (req, reply) => {
+    const id = hash(req.cookies.challenge);
+    const step = challenge.get(id, Date.now());
+    if (!step || step.verified)
+      return reply.code(400).send({ error: "Start again with your number." });
+    if (field(req.body, "otp") !== "123456")
+      return reply
+        .code(400)
+        .send({ error: "Incorrect code. Use the demo code 123456." });
+    const user = byPhone.get(String(step.phone)) as User | undefined;
+    if (user) return login(req, reply, user);
+    db.prepare("UPDATE challenges SET verified=1 WHERE hash=?").run(id);
+    return { needsProfile: true };
+  });
+  app.post("/auth/complete-profile", async (req, reply) => {
+    const step = challenge.get(hash(req.cookies.challenge), Date.now());
+    if (!step?.verified)
+      return reply.code(403).send({ error: "Verify your number again." });
+    const name = nameOf(req.body);
+    if (!name)
+      return reply
+        .code(400)
+        .send({ error: "Enter a name of 1 to 40 characters." });
+    const phone = String(step.phone);
+    db.prepare(
+      "INSERT INTO users VALUES(?,?,?) ON CONFLICT(phone) DO NOTHING",
+    ).run(randomUUID(), phone, name);
+    return login(req, reply, byPhone.get(phone) as User);
+  });
+  app.get("/auth/me", async (req) => req.account);
+  app.patch("/users/me", async (req, reply) => {
+    const name = nameOf(req.body);
+    if (!name || Object.keys(req.body as object).some((k) => k !== "name"))
+      return reply
+        .code(400)
+        .send({
+          error:
+            "Only your display name can be changed. Use 1 to 40 characters.",
+        });
+    const { id, phone } = req.account!;
+    db.prepare("UPDATE users SET name=? WHERE id=?").run(name, id);
+    rename({ id, name, phone });
+    return { id, name, phone };
+  });
+  app.post("/auth/logout", async (req, reply) => {
+    forget(req);
+    reply.clearCookie("sangam", options);
+    return { ok: true };
+  });
+  return (req: FastifyRequest) => hash(req.cookies.sangam);
+}

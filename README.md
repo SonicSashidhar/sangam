@@ -1,6 +1,6 @@
-# Sangam · v0.2
+# Sangam · v0.3
 
-A mobile chat room for Priya and Rahul at Sharma General Store. Messages survive network interruptions and server restarts.
+A mobile chat room with mock phone sign-in and editable profiles at Sharma General Store. Messages survive network interruptions and server restarts.
 
 ## Run locally
 
@@ -11,7 +11,16 @@ npm ci
 npm run dev
 ```
 
-Open [the store](http://127.0.0.1:3000) in two tabs. Keep Priya in one and choose Rahul in the other before typing. Tap **Say namaste** to fill a draft, then send. Reply from the other tab and refresh to check history. Enter sends and Shift+Enter inserts a new line.
+Open [Sangam](http://127.0.0.1:3000) in a normal window and a separate incognito window. Tabs in one browser profile share a session. Use the fixed demo code **123456** within five minutes of entering a number.
+
+| Demo user | Mobile number |
+|---|---|
+| Priya | 9000000001 |
+| Rahul | 9000000002 |
+
+Send a message in one window and reply from the other. Enter sends and Shift+Enter inserts a new line. Try a new test number such as 9000000033 to see registration. Choose **Profile** to change your display name or log out. Returning users skip profile setup.
+
+**Local demo only.** No SMS is sent. Anyone with the demo code can access any registered number. Use synthetic numbers and avoid personal information. All users share one room and its full history.
 
 The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobile testing. Set PORT in the shell to change the port. The example env file documents the default.
 
@@ -30,7 +39,7 @@ On first connection the stream sends the latest 30 messages. GET /messages?befor
 
 ## Local storage
 
-The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history is plain text on disk. The database and journal files are ignored by Git.
+Back up an existing v0.2 database before upgrading. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
 
 To test persistence, send a message, stop the server with Ctrl+C, run `npm run dev` again and refresh both tabs. The same message should still be visible. Use one server per database.
 
@@ -51,6 +60,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Local demo only. Anyone can select either identity. Only saved messages persist. Refreshing the tab clears unsent drafts. Mobile login with mock OTP is planned for v0.3. No OTP, AI, private chats or approvals yet.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No SMS, AI, private chats or approvals yet. v0.4 introduces rooms and membership checks.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

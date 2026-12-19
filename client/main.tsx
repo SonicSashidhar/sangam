@@ -1,13 +1,7 @@
+import { Account, useAccount } from "./account";
 import { render } from "preact";
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
-import {
-  key,
-  users,
-  limit,
-  type Send,
-  type Message,
-  type User,
-} from "../src/chat";
+import { key, limit, type Send, type Message, type User } from "../src/chat";
 import "./style.css";
 
 function Shop() {
@@ -66,9 +60,30 @@ const format = new Intl.DateTimeFormat("en-IN", {
   minute: "2-digit",
 });
 function App() {
-  const [me, select] = useState<User>(
-    sessionStorage.user === "Rahul" ? "Rahul" : "Priya",
-  );
+  const { user, set, failed, refresh } = useAccount();
+  if (user === undefined)
+    return (
+      <main class="account">
+        {failed ? (
+          <button onClick={refresh}>Retry connection</button>
+        ) : (
+          "Opening Sangam…"
+        )}
+      </main>
+    );
+  if (!user) return <Account done={set} />;
+  return <Chat key={user.id} me={user} change={set} refresh={refresh} />;
+}
+function Chat({
+  me,
+  change,
+  refresh,
+}: {
+  me: User;
+  change: (user: User | null) => void;
+  refresh: () => void;
+}) {
+  const [profile, show] = useState(false);
   const [messages, set] = useState<Message[]>([]);
   const [state, status] = useState("Connecting");
   const [draft, type] = useState("");
@@ -82,7 +97,19 @@ function App() {
   useEffect(() => {
     const stream = new EventSource("/events");
     stream.onopen = () => status("Connected");
-    stream.onerror = () => status("Reconnecting");
+    stream.onerror = () => {
+      status("Reconnecting");
+      if (stream.readyState === EventSource.CLOSED) refresh();
+    };
+    stream.addEventListener("logout", () => {
+      stream.close();
+      change(null);
+    });
+    stream.addEventListener("rename", (e) => {
+      const { id, name } = JSON.parse(e.data);
+      if (id === me.id) change({ ...me, name });
+      set((prev) => prev.map((m) => (m.sender === id ? { ...m, name } : m)));
+    });
     stream.addEventListener("snapshot", (e) => {
       follow.current = true;
       set(JSON.parse(e.data));
@@ -105,6 +132,10 @@ function App() {
   async function older() {
     try {
       const res = await fetch("/messages?before=" + messages[0].seq);
+      if (res.status === 401) {
+        change(null);
+        return;
+      }
       if (!res.ok) throw Error();
       const batch: Message[] = await res.json();
       anchor.current = list.current!.scrollHeight;
@@ -117,7 +148,6 @@ function App() {
   async function send() {
     if (!draft.trim() || (pending && !error)) return;
     const m = pending || {
-      sender: me,
       id: crypto.randomUUID(),
       text: draft.trim(),
     };
@@ -131,6 +161,10 @@ function App() {
         body: JSON.stringify(m),
         signal: AbortSignal.timeout(10000),
       });
+      if (res.status === 401) {
+        change(null);
+        return;
+      }
       if (!res.ok) throw Error();
       const saved: Message = await res.json();
       set((prev) =>
@@ -144,6 +178,17 @@ function App() {
       fail(true);
     }
   }
+  if (profile)
+    return (
+      <Account
+        user={me}
+        back={() => show(false)}
+        done={(u) => {
+          show(false);
+          change(u);
+        }}
+      />
+    );
   return (
     <main>
       <header>
@@ -158,22 +203,11 @@ function App() {
           </small>
         </div>
       </header>
-      <nav aria-label="Chat identity">
-        Chat as{" "}
-        <div>
-          {users.map((u) => (
-            <button
-              disabled={!!pending || !!draft}
-              aria-pressed={u === me}
-              onClick={() => {
-                select(u);
-                sessionStorage.user = u;
-              }}
-            >
-              {u}
-            </button>
-          ))}
-        </div>
+      <nav>
+        <span>Shared demo room</span>
+        <button aria-label="My profile" onClick={() => show(true)}>
+          {me.name} · Profile
+        </button>
       </nav>
       <div
         class="list"
@@ -194,23 +228,16 @@ function App() {
         {!messages.length && (
           <section>
             <Shop />
-            <h2>Welcome, {me}!</h2>
-            <p>
-              Start a conversation with {me === "Rahul" ? "Priya" : "Rahul"} in
-              your store chat.
-            </p>
+            <h2>Welcome, {me.name}!</h2>
+            <p>Send a message to everyone in the store chat.</p>
             <button
               disabled={!!pending}
               onClick={() => {
-                type(
-                  me === "Rahul"
-                    ? "Namaste Priya! Dukaan khuli hai?"
-                    : "Namaste Rahul!",
-                );
+                type("Hello everyone!");
                 input.current?.focus();
               }}
             >
-              👋 &nbsp; Say namaste
+              👋 &nbsp; Say hello
             </button>
           </section>
         )}
@@ -227,8 +254,8 @@ function App() {
                   })}
                 </div>
               )}
-              <article class={m.sender === me ? "mine" : ""}>
-                <b>{m.sender}</b>
+              <article class={m.sender === me.id ? "mine" : ""}>
+                <b>{m.name}</b>
                 {m.text}
                 <time>{format.format(m.time)}</time>
               </article>

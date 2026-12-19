@@ -1,27 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import type { Message, Send } from "./chat.ts";
 
 const room = "sharma-general-store";
 
-export function openMessages(path: string) {
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  db.exec(`
-    PRAGMA busy_timeout = 1000;
-    CREATE TABLE IF NOT EXISTS messages (
-      seq INTEGER PRIMARY KEY,
-      room TEXT NOT NULL,
-      sender TEXT NOT NULL,
-      id TEXT NOT NULL,
-      text TEXT NOT NULL,
-      time INTEGER NOT NULL,
-      UNIQUE(room, sender, id)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS room_history ON messages(room, seq);
-  `);
-  const columns = "seq, sender, id, text, time";
+export function openMessages(db: DatabaseSync) {
+  const columns =
+    "seq, sender, id, text, time, (SELECT name FROM users WHERE users.id=messages.sender) AS name";
   const insert = db.prepare(`INSERT INTO messages(room,sender,id,text,time)
     VALUES(?,?,?,?,?) ON CONFLICT(room,sender,id) DO NOTHING`);
   const lookup = db.prepare(
@@ -37,7 +21,7 @@ export function openMessages(path: string) {
     "SELECT coalesce(max(seq),0) AS seq FROM messages WHERE room=?",
   );
   return {
-    save({ sender, id, text }: Send) {
+    save({ sender, id, text }: Send & { sender: string }) {
       // A single autocommitted statement decides which request may broadcast.
       const result = insert.run(room, sender, id, text, Date.now());
       const message = lookup.get(room, sender, id) as Message;

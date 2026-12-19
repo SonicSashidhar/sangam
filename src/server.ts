@@ -37,7 +37,7 @@ if (process.argv.includes("--production")) {
   });
   await app.register(import("@fastify/middie"));
   app.use((req, res, next) =>
-    /^\/(messages|events)(\?|$)/.test(req.url || "")
+    /^\/(messages|events|auth\/[^\/]+|users\/me)(\?|$)/.test(req.url || "")
       ? next()
       : vite.middlewares(req, res, next),
   );

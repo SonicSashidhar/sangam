@@ -1,16 +1,43 @@
+import { openDatabase } from "./database.ts";
+import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
 import type { ServerResponse } from "node:http";
-import { users, limit, type Message, type Send } from "./chat.ts";
+import { limit, type Message, type Send } from "./chat.ts";
 
 import { openMessages } from "./messages.ts";
 export function createApp(path = ":memory:") {
   const app = Fastify({
     bodyLimit: 8192,
-    ajv: { customOptions: { coerceTypes: false } },
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   });
-  const store = openMessages(path);
+  const db = openDatabase(path);
+  const store = openMessages(db);
   app.addHook("onClose", async () => store.close());
-  const streams = new Set<ServerResponse>();
+  const streams = new Map<
+    ServerResponse,
+    { session: string; expires: number }
+  >();
+  function broadcast(frame: string) {
+    for (const [stream, meta] of streams) {
+      if (meta.expires > Date.now()) stream.write(frame);
+    }
+  }
+  const sessionKey = registerAuth(
+    app,
+    db,
+    (id) => {
+      for (const [stream, meta] of streams)
+        if (meta.session === id) {
+          streams.delete(stream);
+          stream.end("event: logout\ndata: {}\n\n");
+        }
+    },
+    ({ id, name }) =>
+      broadcast(
+        "event: rename\ndata: " + JSON.stringify({ id, name }) + "\n\n",
+      ),
+  );
+
   const epoch = crypto.randomUUID();
   const frame = (m: Message) =>
     "id: " + epoch + ":" + m.seq + "\ndata: " + JSON.stringify(m) + "\n\n";
@@ -35,10 +62,11 @@ export function createApp(path = ":memory:") {
       schema: {
         body: {
           type: "object",
-          required: ["id", "sender", "text"],
+          required: ["id", "text"],
+          additionalProperties: false,
           properties: {
             id: { type: "string", format: "uuid" },
-            sender: { type: "string", enum: users },
+
             text: {
               type: "string",
               minLength: 1,
@@ -49,13 +77,13 @@ export function createApp(path = ":memory:") {
         },
       },
     },
-    async ({ body }, reply) => {
-      const { message, created } = store.save(body);
+    async ({ body, account }, reply) => {
+      const { message, created } = store.save({ ...body, sender: account!.id });
       if (!created)
         return message.text === body.text
           ? message
           : reply.code(409).send({ error: "Message ID reused" });
-      for (const stream of streams) stream.write(frame(message));
+      broadcast(frame(message));
       return reply.code(201).send(message);
     },
   );
@@ -95,15 +123,22 @@ export function createApp(path = ":memory:") {
           "\n\n",
       );
     }
-    streams.add(stream);
-    const timer = setInterval(() => stream.write(": ping\n\n"), 20000);
+    const expires = request.account!.expires;
+    streams.set(stream, { session: sessionKey(request), expires });
+    const timer = setInterval(
+      () =>
+        expires <= Date.now()
+          ? stream.end("event: logout\ndata: {}\n\n")
+          : stream.write(": ping\n\n"),
+      20000,
+    );
     stream.on("close", () => {
       clearInterval(timer);
       streams.delete(stream);
     });
   });
   app.addHook("preClose", async () => {
-    for (const stream of streams) stream.end();
+    for (const stream of streams.keys()) stream.end();
   });
   return app;
 }

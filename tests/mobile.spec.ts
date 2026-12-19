@@ -1,3 +1,4 @@
+import { login } from "./login";
 import { test, expect } from "@playwright/test";
 test("360px store chat, reconnect, retry after lost acknowledgement", async ({
   page,
@@ -6,11 +7,8 @@ test("360px store chat, reconnect, retry after lost acknowledgement", async ({
   const other = await browser.newPage({
     viewport: { width: 360, height: 640 },
   });
-  await Promise.all([page.goto("/"), other.goto("http://127.0.0.1:4173/")]);
-  for (const p of [page, other])
-    await expect(p.getByText("Connected")).toBeVisible();
-  await page.screenshot({ path: "test-results/empty.png" });
-  await other.getByRole("button", { name: "Rahul" }).click();
+  await login(page, "/");
+  await login(other, "http://127.0.0.1:4173/", "9000000002");
   const message = "नमस्ते! Dukaan khuli hai?";
   await other.getByRole("textbox").fill(message);
   await other.getByRole("button", { name: "Send" }).click();
@@ -49,6 +47,7 @@ test("360px store chat, reconnect, retry after lost acknowledgement", async ({
   await other.close();
 });
 test("cold composer on constrained connection", async ({ page }) => {
+  await login(page, "/");
   const session = await page.context().newCDPSession(page);
   await session.send("Network.enable");
   await session.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -67,4 +66,45 @@ test("cold composer on constrained connection", async ({ page }) => {
     timings.push(Date.now() - start);
   }
   console.log("Cold load to text entry (ms)", timings);
+});
+
+test("register, rename, log out and return to a saved profile", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.getByLabel("Mobile number")).toBeVisible();
+  await page.screenshot({ path: "test-results/signin.png" });
+  await login(page, "/", "9000000033");
+  await page.getByLabel("Display name").fill("Nisha");
+  await page.getByRole("button", { name: "Enter chat" }).click();
+  await expect(page.getByText("Connected")).toBeVisible();
+  await page.getByRole("button", { name: "My profile" }).click();
+  await expect(page.getByLabel("Mobile number")).toHaveAttribute(
+    "readonly",
+    "",
+  );
+  await page.getByLabel("Display name").fill("Nisha K");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Nisha K · Profile")).toBeVisible();
+  await page.getByRole("button", { name: "My profile" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.getByLabel("Mobile number")).toBeEditable();
+  await login(page, "/", "9000000033");
+  await expect(page.getByText("Nisha K · Profile")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    360,
+  );
+});
+
+test("logging out closes the same session in a second tab", async ({
+  page,
+  context,
+}) => {
+  await login(page, "/");
+  const second = await context.newPage();
+  await second.goto("/");
+  await expect(second.getByText("Connected")).toBeVisible();
+  await page.getByRole("button", { name: "My profile" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(second.getByLabel("Mobile number")).toBeEditable();
 });

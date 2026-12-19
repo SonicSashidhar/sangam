@@ -30,7 +30,7 @@ if (process.argv.includes("--production")) {
   );
 }
 console.log(
-  "AgentGroups running at",
+  "Sangam running at",
   await app.listen({
     host: "127.0.0.1",
     port: Number(process.env.PORT || 3000),

@@ -1,4 +1,4 @@
-# AgentGroups · v0.1
+# Sangam · v0.1
 
 A mobile chat room for Priya and Rahul at Sharma General Store. This first version tests live conversation and recovery from network interruptions before adding agents.
 

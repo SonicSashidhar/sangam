@@ -1,6 +1,6 @@
 import { login } from "./login";
 import { test, expect } from "@playwright/test";
-test("360px store chat, reconnect, retry after lost acknowledgement", async ({
+test("360px society chat, reconnect, retry after lost acknowledgement", async ({
   page,
   browser,
 }) => {
@@ -8,8 +8,11 @@ test("360px store chat, reconnect, retry after lost acknowledgement", async ({
     viewport: { width: 360, height: 640 },
   });
   await login(page, "/");
+  await expect(
+    page.getByRole("heading", { name: "Gulmohar Heights" }),
+  ).toBeVisible();
   await login(other, "http://127.0.0.1:4173/", "9000000002");
-  const message = "नमस्ते! Dukaan khuli hai?";
+  const message = "नमस्ते! Clubhouse khula hai?";
   await other.getByRole("textbox").fill(message);
   await other.getByRole("button", { name: "Send" }).click();
   await expect(page.locator("article")).toContainText(message);

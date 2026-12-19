@@ -1,6 +1,6 @@
 # Sangam · v0.3
 
-A mobile chat room with mock phone sign-in and editable profiles at Sharma General Store. Messages survive network interruptions and server restarts.
+A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
 ## Run locally
 
@@ -23,6 +23,15 @@ Send a message in one window and reply from the other. Enter sends and Shift+Ent
 **Local demo only.** No SMS is sent. Anyone with the demo code can access any registered number. Use synthetic numbers and avoid personal information. All users share one room and its full history.
 
 The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobile testing. Set PORT in the shell to change the port. The example env file documents the default.
+
+## Society Sahayak demo plan
+
+Priya is the society secretary and Rahul is a resident. The current build supports human chat. The planned multi-agent demo uses two separate participants in Gulmohar Heights.
+
+- **Society Sahayak** (`@Society`) answers questions about clubhouse hours and asks Priya to approve reservations.
+- **Maintenance Desk** (`@Maintenance`) explains repair procedures and routes requests for a technician to a human.
+
+While Rahul waits for clubhouse approval, he can ask Maintenance Desk how to report a lift fault. Only the mentioned agent answers. Priya’s decision goes back to the original booking thread. A private clubhouse closure note should affect Society Sahayak alone.
 
 ## How delivery works
 

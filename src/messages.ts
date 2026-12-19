@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Message, Send } from "./chat.ts";
 
+// Keep the original storage key so the renamed demo retains its history.
 const room = "sharma-general-store";
 
 export function openMessages(db: DatabaseSync) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Switched the demo to Gulmohar Heights for the Society Sahayak scenario. Existing accounts and messages are unchanged. Agent routing is planned for a later release.
+
 ## v0.3 — Phone sign-in and profiles
 
 - Replaced the identity selector with a fixed demo OTP and a one-time display name setup. Users can edit their names and log out. Mobile numbers are read-only.

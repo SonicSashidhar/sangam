@@ -4,53 +4,63 @@ import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
 import { key, limit, type Send, type Message, type User } from "../src/chat";
 import "./style.css";
 
-function Shop() {
+function Society() {
   return (
     <svg viewBox="0 0 180 116" aria-hidden="true">
       <ellipse cx="90" cy="108" rx="84" ry="5" fill="#dedccc" />
+      <circle cx="132" cy="26" r="20" fill="#ffc45d" />
       <g
         stroke="#234b40"
         stroke-width="2.4"
         stroke-linejoin="round"
         stroke-linecap="round"
       >
-        <path fill="#f6d58a" d="M33 35h114v72H33z" />
-        <rect x="47" y="4" width="86" height="26" rx="5" fill="#195746" />
-        <text
-          x="90"
-          y="21"
-          fill="#ffedbe"
-          stroke="none"
-          font-size="12"
-          letter-spacing="2"
-          font-weight="bold"
-          text-anchor="middle"
-        >
-          SHARMA
-        </text>
-        <path fill="#40796b" d="M46 58h52v30H46zM108 56h29v51h-29z" />
-        <path stroke="#ffe6af" d="M48 73h48M122 75v8" />
-        <path
-          fill="#fffae5"
-          d="M34 28h112l12 15v6q-9 11-17 0-9 11-17 0-9 11-17 0-9 11-17 0-9 11-17 0-9 11-17 0-9 11-17 0-9 11-17 0v-6z"
-        />
-        {[0, 2, 4, 6].map((i) => (
-          <path
-            fill="#ee8155"
-            d={`M${34 + 14 * i} 28h14L${39 + i * 17} 43v6q-9 11-17 0v-6z`}
-          />
+        {[30, 100, 65].map((x, i) => {
+          const top = i === 2 ? 12 : 36;
+          return (
+            <g key={x}>
+              <rect
+                x={x}
+                y={top}
+                width="50"
+                height={106 - top}
+                fill={i === 2 ? "#ffdfa4" : "#f9b084"}
+              />
+              <rect
+                x={x - 3}
+                y={top - 3}
+                width="56"
+                height="7"
+                rx="2"
+                fill="#fff5d7"
+              />
+              {[0, 1, 2].map((row) => (
+                <g key={row}>
+                  {[10, 30].map((dx) => (
+                    <rect
+                      key={dx}
+                      x={x + dx}
+                      y={top + 12 + row * 20}
+                      width="10"
+                      height="11"
+                      rx="1"
+                      fill="#519688"
+                    />
+                  ))}
+                </g>
+              ))}
+            </g>
+          );
+        })}
+        <path d="M80 106V84h20v22M90 84v22" fill="#267361" />
+        <path d="M74 79h32v7H74z" fill="#ee8155" />
+        {[23, 157].map((x) => (
+          <g key={x}>
+            <ellipse cx={x} cy="76" rx="15" ry="22" fill="#91be70" />
+            <path d={"M" + x + " 77v29m0-17 6-7"} />
+          </g>
         ))}
-        <path
-          fill="#fcac72"
-          d="M40 85h62v7H40zM14 91h18l-3 16H17zM144 91h23l-3 16h-17z"
-        />
-        <path
-          fill="#75ae71"
-          d="M23 91Q4 86 8 75q12 0 15 16Q18 69 30 66q6 11-7 25M154 91q-17-20-7-21 8 1 7 21 3-29 18-25 0 15-18 25"
-        />
-        {[54, 69, 84].map((x) => (
-          <rect x={x} y="76" width="8" height="8" rx="2" fill="#ffc65d" />
-        ))}
+        <path d="M9 106h162" />
       </g>
     </svg>
   );
@@ -193,10 +203,10 @@ function Chat({
     <main>
       <header>
         <div class="avatar">
-          <Shop />
+          <Society />
         </div>
         <div>
-          <h1>Sharma General Store</h1>
+          <h1>Gulmohar Heights</h1>
           <small>
             <i class={state === "Connected" ? "live" : ""} />
             {state}
@@ -227,9 +237,9 @@ function Chat({
         )}
         {!messages.length && (
           <section>
-            <Shop />
+            <Society />
             <h2>Welcome, {me.name}!</h2>
-            <p>Send a message to everyone in the store chat.</p>
+            <p>Send a message to everyone in the society chat.</p>
             <button
               disabled={!!pending}
               onClick={() => {

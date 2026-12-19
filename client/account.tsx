@@ -110,14 +110,14 @@ export function Account({
           {user
             ? "My profile"
             : step === "phone"
-              ? "Join the store chat"
+              ? "Join the society chat"
               : step === "otp"
                 ? "Verify your number"
                 : "What’s your name?"}
         </h1>
         <p>
           {step === "phone"
-            ? "Sign in or create an account to chat in Sharma General Store."
+            ? "Sign in or create an account to chat with residents of Gulmohar Heights."
             : step === "otp"
               ? "Use the demo code for +91 " + phone + "."
               : user

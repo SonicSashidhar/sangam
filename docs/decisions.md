@@ -1,0 +1,61 @@
+# ADR 001 — A small web client for shared chat
+
+**Status** Proposed before v0.1 · **Source** Agent ecosystem chat platform, pp. 1–3 and 6–10
+
+## Decision
+
+Use Node.js and TypeScript with Fastify on the server. Build a Preact client with TypeScript, Vite and plain CSS. Serve the built client and API from one origin. Use HTTP POST to send messages and Server-Sent Events (SSE) to receive them. Introduce SQLite in v0.2. Keep DeepSeek calls, credentials, context assembly and approval decisions on the server when agents arrive.
+
+The brief requires Node.js, persistent storage for the submission, real-time messaging and usability at 360 CSS pixels. TypeScript is preferred. The framework, transport, database and performance budgets are our choices. The brief permits an English UI and expects multilingual messages and replies.
+
+## Why these choices fit
+
+| Requirement | Choice and rationale | Trade-off |
+|---|---|---|
+| Node.js backend, readable code, auditable approvals | TypeScript lets client and server share message types. A discriminated union can make later escalation states explicit. Type annotations disappear at build time. Fastify validates incoming data at runtime. | We need a build step. Shared types alone cannot validate network data or grant permissions. |
+| Small download and a growing set of screens | Preact gives us reusable components for messages, forms and inbox cards at a small measured starting cost. Plain CSS, system fonts and text labels avoid a UI kit, web fonts and icon downloads. | Native DOM code is smaller for v0.1. We accept a small runtime to simplify updates as the inbox and chat share state. Check library compatibility before adding dependencies. |
+| Local startup in one command | Vite handles development and builds static assets. Fastify serves production files. Plan a single npm run dev command and a separate production build for measurements. | Development traffic includes tooling and gives misleading size results. |
+| Patchy 4G and live messages | POST gives each send a response. SSE lets the server push new events over one stream per active client. Avoid polling and repeated history downloads. | Reconnection needs server-side replay. Test proxy buffering and idle disconnects. WebSockets remain an option if high-frequency bidirectional traffic becomes important. |
+| Persistence and quick setup | SQLite provides local transactions for messages, escalations and audit events without another service. It runs on the server. | Revisit for multiple application servers or sustained concurrent writes. |
+| Low operating cost and minimal phone work | A server-side DeepSeek Flash adapter sends bounded relevant context. Return only visible messages and authorized inbox data to each client. | Network latency and API availability still affect response time. Record model usage separately from phone traffic. |
+
+## Evidence behind the frontend choice
+
+Local comparison of three browser entry points that each append one paragraph containing “Hello”. Bundled separately with esbuild 0.28.2, production mode, minification, ES2020 target and gzip level 9 on Node 22.14.0. The benchmark measured the rendering entry point only. It excludes chat logic, CSS, HTML, history, hooks, Vite output differences and network overhead.
+
+| Renderer | Minified bytes | Gzipped bytes |
+|---|---:|---:|
+| Native DOM | 92 | 102 |
+| Preact 11.3.0 | 10,901 | 4,674 |
+| React and React DOM 19.3.1 | 222,740 | 68,941 |
+
+At 400 kbit/s the 64,267-byte compressed difference represents about 1.29 seconds of transfer on a cold load under ideal throughput. This is a calculation, not a measured page load. React can handle a 360 px layout. Its initial download is the concern. Recheck the production bundle after each milestone. If minimizing initial bytes becomes the overriding goal, native DOM remains viable.
+
+## How the phone experience should work
+
+- Use a single column at 360 px. Let the page follow the visible viewport as the keyboard opens. Keep the composer reachable, allow text zoom and wrap long links. Aim for 44 CSS px touch targets.
+- Render the latest 30 messages first. Load older messages on demand. Preserve scroll position when reading history. Use system font fallback for Hindi, Latin script and emoji.
+- Send only new messages or changes. Cache fingerprinted assets, compress static text assets and avoid blocking a human message on model latency. Keep private conversation responses out of shared caches.
+- Avoid sending the full room history on reconnect. Use a server cursor and stable message IDs. Fetch missing events after the last received cursor and deduplicate overlapping history and stream events.
+
+## Delivery guarantees by milestone
+
+**v0.1** uses seeded identities and in-memory history. Retain unsent text during a network interruption, show pending or failed sends, and offer retry. Reuse a client-generated message ID on retry. Deduplicate on the server per sender and room. A server restart can erase this version’s history. A tab reload can lose an unsent draft.
+
+**v0.2** persists messages and enforces unique send IDs in SQLite. Acknowledge only after commit. Test the case where the server saves a send but the phone never receives the acknowledgement. Reconnecting clients should recover the saved message exactly once in the UI.
+
+**Before submission** verify recovery on refresh and restart. For a durable offline queue, store pending sends locally in IndexedDB scoped to the signed-in user and room, clear them after acknowledgement and prevent replay under another identity. The brief treats a full offline queue as stretch work. A failed send must still be visible and recoverable.
+
+## Proposed checks for every release
+
+These are internal engineering targets. The assignment supplies the 360 px requirement but gives no numerical network or bundle threshold.
+
+| Check | Method and target |
+|---|---|
+| Initial size | Measure a cold production load with compression enabled. Aim for at most 30 KiB gzipped initial JS and 50 KiB total compressed HTML, CSS and JS. Report history payload separately. |
+| Slow phone | Test at 360 × 640 CSS px, 400 kbit/s down, 150 kbit/s up, 300 ms latency and 4× CPU slowdown. Aim for a usable composer within 4 seconds across the median of five cold loads. Record actual results. |
+| Layout | Check Hindi, Hinglish, emoji, long URLs, increased font size and an open keyboard. No horizontal page scrolling or hidden send button. Verify on a physical Android phone when available. |
+| Dropped connection | Use two clients. Disconnect one, send from the other, reconnect and check ordering and duplicates. Interrupt a POST after commit, then retry. Verify one stored message and one visible bubble. |
+| Idle and repeat traffic | Inspect a minute of idle traffic and a warm reload. Expect no polling, no repeated full history and cached unchanged assets. |
+
+No application has been built or tested yet. Only the renderer comparison has been measured. Record the first application measurements with the v0.1 changelog and revisit the choice if the budgets are missed.

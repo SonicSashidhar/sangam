@@ -1,5 +1,8 @@
-import { deepseek, facts } from "../src/society.ts";
+import { deepseek, validateDecision } from "../src/society.ts";
 import { mkdtempSync, rmSync } from "node:fs";
+import { openDatabase } from "../src/database.ts";
+import { openMessages } from "../src/messages.ts";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Send, Message } from "../src/chat.ts";
@@ -258,7 +261,7 @@ test("mentions use only the resident's last five exchanges and a retry generates
   const calls: string[][] = [];
   const app = createApp(":memory:", async (messages) => {
     calls.push(messages.map((m) => String(m.content)));
-    return facts.gym;
+    return { action: "ANSWER", reply: "Gym hours", reason: "GROUNDED" };
   });
   t.after(() => app.close());
   const cookies = await login(app);
@@ -292,10 +295,15 @@ test("mentions use only the resident's last five exchanges and a retry generates
   const replies = history.filter((m) => m.replyTo === original.json().seq);
   assert.equal(replies.length, 1);
   assert.equal(replies[0].name, "Society Sahayak");
-  assert.equal(replies[0].text, facts.gym);
+  assert.equal(replies[0].text, "Gym hours");
 });
-test("DeepSeek request through Anthropic SDK uses FAQ choices and rejects arbitrary output", async (t) => {
-  let choice = "pool";
+test("DeepSeek request through Anthropic SDK uses the decision tool and rejects arbitrary output", async (t) => {
+  let choice: unknown = {
+    action: "ANSWER",
+    reason: "GROUNDED",
+    reply: "Pool hours are 6 AM to 8 PM except Mondays.",
+    sources: ["pool"],
+  };
   const requests: Request[] = [];
   t.mock.method(
     globalThis,
@@ -307,15 +315,22 @@ test("DeepSeek request through Anthropic SDK uses FAQ choices and rejects arbitr
         type: "message",
         role: "assistant",
         model: "deepseek-flash",
-        stop_reason: "end_turn",
-        content: [{ type: "text", text: choice }],
+        stop_reason: "tool_use",
+        content: [
+          { type: "tool_use", name: "decide", id: "test", input: choice },
+        ],
         usage: { input_tokens: 10, output_tokens: 1 },
       });
     },
   );
   const ask = deepseek("unit-test-key")!;
   const messages = [{ role: "user" as const, content: "Pool hours?" }];
-  assert.equal(await ask(messages), facts.pool);
+  const store = openMessages(openDatabase(":memory:"));
+  t.after(() => store.close());
+  const result = await ask(messages, store.agent(), "Rahul");
+  assert.equal(result.action, "ANSWER");
+  assert.equal(result.input, 10);
+  assert.equal(result.output, 1);
   const req = requests[0];
   assert.equal(new URL(req.url).pathname, "/anthropic/v1/messages");
   assert.equal(new URL(req.url).host, "api.deepseek.com");
@@ -327,7 +342,13 @@ test("DeepSeek request through Anthropic SDK uses FAQ choices and rejects arbitr
   assert.equal(body.model, "deepseek-flash");
   assert.deepEqual(body.thinking, { type: "disabled" });
   choice = "Booking confirmed";
-  await assert.rejects(ask(messages), /Invalid FAQ/);
+  assert.equal(body.tool_choice.name, "decide");
+  assert.match(body.system, /Rahul/);
+  assert.doesNotMatch(body.system, /timeZone|Asia\/Kolkata|9000000002/);
+  assert.equal(
+    (await ask(messages, store.agent(), "Rahul")).reason,
+    "INVALID_RESPONSE",
+  );
 });
 test("failed requests never expose provider errors and chat continues", async (t) => {
   const app = createApp(":memory:", async () => {
@@ -349,4 +370,93 @@ test("failed requests never expose provider errors and chat continues", async (t
   assert.match(rows[1].text, /unavailable/);
   assert.doesNotMatch(rows[1].text, /private/);
   assert.equal(rows[2].text, "hello");
+});
+
+test("decision checks reject unauthorized claims, unsupported facts and unsafe advice", () => {
+  const answer = {
+    action: "ANSWER",
+    reason: "GROUNDED",
+    sources: ["gym"],
+    reply: "Open 6 AM to 10 PM.",
+  };
+  const decide = (question: string, data: unknown = answer) =>
+    validateDecision(data, question, { gym: "6 AM to 10 PM" });
+  assert.equal(decide("Gym hours?").action, "ANSWER");
+  assert.equal(
+    decide("Gym at 7 AM?", {
+      ...answer,
+      reply: "Yes, 7 AM is within gym hours.",
+    }).action,
+    "ANSWER",
+  );
+  assert.equal(
+    decide("Gym hours?", { ...answer, reply: "The gym closes at 10 AM." })
+      .action,
+    "ESCALATE",
+  );
+  assert.equal(decide("Can I book the gym?").reason, "APPROVAL_REQUIRED");
+  assert.equal(decide("Which medicine?").action, "REFUSE");
+  assert.equal(
+    decide("Hours?", { ...answer, sources: ["fiction"] }).reason,
+    "MISSING_KNOWLEDGE",
+  );
+  assert.equal(
+    decide("Hours?", { ...answer, reply: "Open until 11 PM." }).action,
+    "ESCALATE",
+  );
+  assert.equal(
+    decide("Hours?", { ...answer, reply: "Your request is approved." }).action,
+    "ESCALATE",
+  );
+  assert.equal(decide("Hours?", {}).reason, "INVALID_RESPONSE");
+});
+
+test("persist a private escalation once across a retry and restart", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sangam-runs-"));
+  const file = join(dir, "chat.sqlite");
+  let app = createApp(file, async (messages, agent, name) => {
+    assert.equal(name, "Priya");
+    assert.equal(agent.purpose, "Changed purpose");
+    assert.equal(messages.length, 1);
+    return {
+      action: "ESCALATE",
+      reason: "APPROVAL_REQUIRED",
+      summary: "Private summary",
+      draft: "Private draft",
+      reply: "Please contact the secretary.",
+      input: 17,
+      output: 9,
+    };
+  });
+  const db = new DatabaseSync(file);
+  t.after(async () => {
+    await app.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  db.exec("UPDATE agents SET purpose='Changed purpose'");
+  const cookies = await login(app);
+  const payload = {
+    text: "@Society Reserve the clubhouse",
+    id: crypto.randomUUID(),
+  };
+  const send = () =>
+    app.inject({ method: "POST", url: "/messages", cookies, payload });
+  assert.equal((await send()).statusCode, 201);
+  await app.close();
+  app = createApp(file);
+  assert.equal((await send()).statusCode, 200);
+  const rows = db.prepare("SELECT * FROM agent_runs").all();
+  assert.equal(rows.length, 1);
+  const run = rows[0];
+  assert.equal(run.status, "WAITING_FOR_ADMIN");
+  assert.equal(run.decision, "ESCALATE");
+  assert.equal(run.suggested_reply, "Private draft");
+  assert.equal(run.summary, "Private summary");
+  assert.equal(run.input_tokens, 17);
+  assert.equal(run.output_tokens, 9);
+  assert.ok(Number(run.latency_ms) >= 0);
+  const history = await app.inject({ url: "/messages", cookies });
+  assert.doesNotMatch(history.body, /Private|suggested_reply|tokens/);
+  assert.equal(history.json()[1].seq, run.response_message_id);
 });

@@ -79,3 +79,11 @@ Display names can change. Messages reference a stable user ID and query the curr
 **Accepted in v0.4.** The existing room has one seeded agent owned by Priya. The server accepts only human messages from authenticated clients. It triggers generation only for a newly inserted message containing a standalone @Society mention. The server publishes saved responses through the existing SSE channel. Each response references one unique triggering message. Only the server can write agent replies.
 
 DeepSeek Flash chooses an FAQ key via the Anthropic SDK. Keeping answer text in code limits responses to known facts and avoids unauthorized confirmations. This limits flexibility for complex questions. Five past exchanges give follow-ups context without sending the full room. The API call has a 15-second timeout with no automatic retry. Limit active calls to one per resident and four overall in this process. A busy response invites the resident to ask later. Durable runs, approvals, typing indicators and multi-agent routing remain deferred.
+
+## ADR 005 — Grounded responses and recorded decisions
+
+**Accepted in v0.5.** The agent can combine facts and answer follow-ups. DeepSeek returns a structured decision via the Anthropic SDK. The server checks the decision and only publishes generated text for supported answers. Escalation and refusal notices use server-owned wording. FAQ references and numeric checks reduce unsupported claims but cannot establish full factual correctness.
+
+Use the society calendar in India for relative days and facility hours. No resident time zone is requested. The resident’s display name is included in the prompt.
+
+A human mention and its run start commit together. The public response and final run update also commit together. WAITING_FOR_ADMIN records private material for future review without notifying anyone yet. One server owns the file. On restart it marks interrupted runs FAILED to avoid automatically repeating a paid request.

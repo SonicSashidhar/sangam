@@ -1,4 +1,4 @@
-import { mention, type deepseek } from "./society.ts";
+import { failure, mention, type deepseek, type Outcome } from "./society.ts";
 import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
@@ -46,29 +46,36 @@ export function createApp(
       ),
   );
 
-  // shortcut: in-flight work lives in this process until durable human handoffs are introduced.
   const active = new Set<string>();
   async function respond(m: Message) {
-    let text = "Society Sahayak is unavailable. Please try again later.";
-    if (ask && active.size < 4 && !active.has(m.sender)) {
+    let result: Outcome = failure("NO_KEY");
+    const question = m.text.replace(mention, " ").trim();
+    if (!question)
+      result = {
+        action: "ANSWER",
+        reason: "HELP",
+        reply: "Ask me about the gym, clubhouse or visitor parking.",
+      };
+    else if (ask && active.size < 4 && !active.has(m.sender)) {
       active.add(m.sender);
       try {
-        const question = m.text.replace(mention, " ").trim();
-        text = question
-          ? await ask([
-              ...store.context(m),
-              { role: "user", content: question },
-            ])
-          : "Ask me about the gym, clubhouse or visitor parking.";
+        result = await ask(
+          [...store.context(m), { role: "user", content: question }],
+          store.agent(),
+          m.name,
+        );
       } catch {
-        app.log.warn("Society Sahayak could not answer");
+        result = failure("PROVIDER_ERROR");
       } finally {
         active.delete(m.sender);
       }
     } else if (ask)
-      text = "I’m still handling another request. Please ask again shortly.";
+      result = {
+        ...failure("BUSY"),
+        reply: "I’m still handling another request. Please ask again shortly.",
+      };
     if (closed) return;
-    const saved = store.answer(m.seq, text);
+    const saved = store.answer(m, result);
     if (saved) broadcast(frame(saved));
   }
   const epoch = crypto.randomUUID();

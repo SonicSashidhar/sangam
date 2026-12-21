@@ -1,4 +1,4 @@
-# Sangam · v0.4
+# Sangam · v0.5
 
 A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -31,11 +31,22 @@ The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobi
 3. Ask about gym and clubhouse hours, visitor parking, garbage collection, quiet hours or the maintenance office. Booking requests should direct residents to Priya. This version cannot grant approval or send a request to her inbox.
 4. Send a message without a mention. It should reach the room without calling DeepSeek.
 
-The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model picks an answer from the English FAQ in `src/society.ts`. Only approved answer text reaches the room. An incorrect selection is still possible.
+The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model calls a single decision tool. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
 
-The provider receives the current question and up to five previous question/answer pairs from that resident and agent in this room. Do not include private details in questions. Other residents see the shared chat. Ordinary messages, credentials and profile fields are excluded from model context.
+- **ANSWER** generates a short English response using cited FAQ entries. Try “@Society Can I use the gym at 7 AM?” or “@Society When do the gym and pool open?”
+- **ESCALATE** records a pending request, private summary and draft for approval requests or missing information. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” Contact the secretary directly for now. There is no inbox or notification yet.
+- **REFUSE** returns a safe response for prohibited advice or an unrelated question.
 
-If the key is missing, a request fails or the model returns an invalid choice, the agent posts an unavailable message. Ask again after resolving the issue. Tests use isolated data and simulated provider responses.
+DeepSeek receives the display name, the society’s local calendar, agent configuration, current question and up to five previous exchanges between that resident and this agent in this room. The app does not request the resident’s time zone or send account phone numbers, login data or ordinary chat as context. Avoid private information in questions and display names.
+
+The server checks tool output, cited keys, numeric claims and common restricted requests. These checks cannot verify every generated statement. Failed requests produce a generic message. Tests use isolated data and simulated provider responses.
+
+To inspect decisions locally, run this query against the demo database. Private drafts stay out of the public chat API.
+
+```sql
+SELECT trigger_message_id, decision, reason, status, input_tokens, output_tokens, latency_ms
+FROM agent_runs ORDER BY id DESC LIMIT 10;
+```
 
 ## How delivery works
 
@@ -52,7 +63,7 @@ On first connection the stream sends the latest 30 messages. GET /messages?befor
 
 ## Local storage
 
-Back up the SQLite file before upgrading. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
+Back up the SQLite file before upgrading. Version 0.5 adds agent configuration and execution records. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
 
 To test persistence, send a message, stop the server with Ctrl+C, run `npm run dev` again and refresh both tabs. The same message should still be visible. Use one server per database.
 
@@ -73,6 +84,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats or approvals yet. In-flight generations are lost if the process stops. The next milestone covers escalation decisions.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats or approvals yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. The Admin Inbox and approval flow are planned for v0.6.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

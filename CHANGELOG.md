@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5 — Agent decisions
+
+- Replaced FAQ selection with generated answers, pending human review and safe refusals. Agent settings and FAQ entries now live in SQLite.
+- Added resident display name and the society calendar to the prompt. No resident time zone is collected.
+- Stored decision reasons, private escalation drafts, token counts when available, latency and execution state. The Admin Inbox is deferred to v0.6.
+- Verified 18 original messages, users and sessions survived migration. All 11 Node and 6 Chrome tests passed. Isolated live DeepSeek checks covered facility hours, follow-ups, missing knowledge, bookings and refusal. No UI changes. Compressed frontend assets remain 11.73 kB. Median simulated cold load was 1.735 seconds.
+
 ## v0.4 — Society Sahayak
 
 - Switched the demo to Gulmohar Heights for the Society Sahayak scenario. Existing accounts and messages are unchanged. Multiple agents remain planned for a later release.

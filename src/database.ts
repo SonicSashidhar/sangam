@@ -7,8 +7,8 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 4) return db;
-  if (version !== 0 && version !== 3) {
+  if (version === 5) return db;
+  if (version !== 0 && version !== 3 && version !== 4) {
     db.close();
     throw Error("Unsupported database version");
   }
@@ -37,7 +37,8 @@ export function openDatabase(path: string) {
  CREATE INDEX room_history ON messages(room,seq);
  PRAGMA user_version=3; COMMIT;`);
     }
-    db.exec(`BEGIN IMMEDIATE;
+    if (version !== 4)
+      db.exec(`BEGIN IMMEDIATE;
  CREATE TABLE agents(id TEXT PRIMARY KEY,name TEXT NOT NULL,owner TEXT NOT NULL REFERENCES users(id)) STRICT;
  INSERT INTO agents VALUES ('society','Society Sahayak','demo-1');
  ALTER TABLE messages RENAME TO legacy;
@@ -52,6 +53,33 @@ export function openDatabase(path: string) {
  DROP TABLE legacy;
  CREATE INDEX room_history ON messages(room,seq);
  PRAGMA user_version=4; COMMIT;`);
+    db.exec(`BEGIN IMMEDIATE;
+ ALTER TABLE agents ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
+ ALTER TABLE agents ADD COLUMN behaviour TEXT NOT NULL DEFAULT '';
+ ALTER TABLE agents ADD COLUMN knowledge TEXT NOT NULL DEFAULT '{}';
+ ALTER TABLE agents ADD COLUMN escalation_rules TEXT NOT NULL DEFAULT '';
+ UPDATE agents SET
+ purpose='Help Gulmohar Heights residents with facilities and society rules.',
+ behaviour='Use friendly, concise English. Give a direct answer in one or two sentences.',
+ knowledge='{"gym":"The gym opens at 6 AM and closes at 10 PM daily.",
+ "clubhouse":"The clubhouse is open from 9 AM to 9 PM.",
+ "pool":"The swimming pool is open from 6 AM to 8 PM except Mondays, when it is closed.",
+ "parking":"Visitor parking is near Gate 2.",
+ "waste":"Garbage is collected from 7 AM to 9 AM.",
+ "quiet":"Quiet hours are from 10 PM to 7 AM.",
+ "office":"The maintenance office is open from 10 AM to 5 PM, Monday through Saturday."}',
+ escalation_rules='Ask the secretary before any reservation, maintenance expense, payment or exception. Ask when information is missing or uncertain.'
+ WHERE id='society';
+ CREATE TABLE agent_runs(
+ id INTEGER PRIMARY KEY,agent_id TEXT NOT NULL REFERENCES agents(id),
+ trigger_message_id INTEGER UNIQUE NOT NULL REFERENCES messages(seq),
+ response_message_id INTEGER UNIQUE REFERENCES messages(seq),
+ status TEXT NOT NULL CHECK(status IN ('RUNNING','COMPLETED','WAITING_FOR_ADMIN','FAILED')),
+ decision TEXT CHECK(decision IN ('ANSWER','ESCALATE','REFUSE')),
+ reason TEXT,summary TEXT,suggested_reply TEXT,input_tokens INTEGER,output_tokens INTEGER,
+ latency_ms INTEGER,created_at INTEGER NOT NULL
+ ) STRICT;
+ PRAGMA user_version=5; COMMIT;`);
     return db;
   } catch (error) {
     db.close();

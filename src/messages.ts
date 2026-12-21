@@ -1,3 +1,4 @@
+import { mention, type Agent, type Outcome } from "./society.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { Message, Send } from "./chat.ts";
 
@@ -5,6 +6,27 @@ import type { Message, Send } from "./chat.ts";
 const room = "sharma-general-store";
 
 export function openMessages(db: DatabaseSync) {
+  // Only one server owns this SQLite file. Never repeat a paid call after restart.
+  db.exec(
+    "UPDATE agent_runs SET status='FAILED',reason='INTERRUPTED' WHERE status='RUNNING'",
+  );
+  const start = db.prepare(
+    "INSERT INTO agent_runs(agent_id,trigger_message_id,status,created_at) VALUES('society',?,'RUNNING',?)",
+  );
+  const finish =
+    db.prepare(`UPDATE agent_runs SET response_message_id=?,status=?,decision=?,reason=?,summary=?,suggested_reply=?,input_tokens=?,output_tokens=?,latency_ms=?
+ WHERE trigger_message_id=? AND status='RUNNING'`);
+  function transaction<T>(work: () => T) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const value = work();
+      db.exec("COMMIT");
+      return value;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
   const columns = `seq,coalesce(sender,agent) AS sender,agent,reply_to AS replyTo,id,text,time,
  coalesce((SELECT name FROM users WHERE users.id=messages.sender),(SELECT name FROM agents WHERE agents.id=messages.agent)) AS name`;
   const insert = db.prepare(`INSERT INTO messages(room,sender,id,text,time)
@@ -31,14 +53,52 @@ export function openMessages(db: DatabaseSync) {
   );
   return {
     save({ sender, id, text }: Send & { sender: string }) {
-      // A single autocommitted statement decides which request may broadcast.
-      const result = insert.run(room, sender, id, text, Date.now());
-      const message = lookup.get(room, sender, id) as Message;
-      return { message, created: result.changes === 1 };
+      return transaction(() => {
+        const result = insert.run(room, sender, id, text, Date.now());
+        const message = lookup.get(room, sender, id) as Message;
+        const created = result.changes === 1;
+        if (created && mention.test(text)) start.run(message.seq, message.time);
+        return { message, created };
+      });
     },
-    answer(seq: number, text: string) {
-      return answer.get(room, seq, crypto.randomUUID(), text, Date.now()) as
-        Message | undefined;
+    agent() {
+      return db
+        .prepare(
+          "SELECT name,purpose,behaviour,knowledge,escalation_rules FROM agents WHERE id='society'",
+        )
+        .get() as Agent;
+    },
+    answer(m: Message, result: Outcome) {
+      return transaction(() => {
+        const now = Date.now();
+        const saved = answer.get(
+          room,
+          m.seq,
+          crypto.randomUUID(),
+          result.reply,
+          now,
+        ) as Message | undefined;
+        if (!saved) return;
+        const status =
+          result.action === "ESCALATE"
+            ? "WAITING_FOR_ADMIN"
+            : result.action
+              ? "COMPLETED"
+              : "FAILED";
+        finish.run(
+          saved.seq,
+          status,
+          result.action,
+          result.reason,
+          result.summary ?? null,
+          result.draft ?? null,
+          result.input ?? null,
+          result.output ?? null,
+          Math.max(0, now - m.time),
+          m.seq,
+        );
+        return saved;
+      });
     },
     context(m: Message) {
       return context

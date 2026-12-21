@@ -14,6 +14,7 @@ if (process.argv.includes("--production")) {
   });
   await app.register(import("@fastify/static"), {
     root: resolve("dist"),
+    // Revalidate HTML while allowing hashed assets to stay cached.
     setHeaders(res, path) {
       res.setHeader(
         "Cache-Control",
@@ -42,6 +43,7 @@ if (process.argv.includes("--production")) {
     },
   });
   await app.register(import("@fastify/middie"));
+  // Route API requests to Fastify and development assets to Vite.
   app.use((req, res, next) =>
     /^\/(messages|events|auth\/[^\/]+|users\/me)(\?|$)/.test(req.url || "")
       ? next()

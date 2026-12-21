@@ -6,6 +6,7 @@ import type { ServerResponse } from "node:http";
 import { limit, type Message, type Send } from "./chat.ts";
 
 import { openMessages } from "./messages.ts";
+// Build the chat server with its database, session checks and optional agent.
 export function createApp(
   path = ":memory:",
   ask?: ReturnType<typeof deepseek>,
@@ -17,6 +18,7 @@ export function createApp(
   const db = openDatabase(path);
   const store = openMessages(db);
   let closed = false;
+  // Close storage and prevent late agent responses from writing to it.
   app.addHook("onClose", async () => {
     closed = true;
     store.close();
@@ -25,6 +27,7 @@ export function createApp(
     ServerResponse,
     { session: string; expires: number }
   >();
+  // Send a room event to every connected session that has not expired.
   function broadcast(frame: string) {
     for (const [stream, meta] of streams) {
       if (meta.expires > Date.now()) stream.write(frame);
@@ -33,6 +36,7 @@ export function createApp(
   const sessionKey = registerAuth(
     app,
     db,
+    // Disconnect every tab sharing the revoked session.
     (id) => {
       for (const [stream, meta] of streams)
         if (meta.session === id) {
@@ -40,6 +44,7 @@ export function createApp(
           stream.end("event: logout\ndata: {}\n\n");
         }
     },
+    // Share the new display name without exposing the account phone number.
     ({ id, name }) =>
       broadcast(
         "event: rename\ndata: " + JSON.stringify({ id, name }) + "\n\n",
@@ -47,6 +52,7 @@ export function createApp(
   );
 
   const active = new Set<string>();
+  // Run a mention within concurrency limits and publish the saved outcome.
   async function respond(m: Message) {
     let result: Outcome = failure("NO_KEY");
     const question = m.text.replace(mention, " ").trim();
@@ -79,9 +85,11 @@ export function createApp(
     if (saved) broadcast(frame(saved));
   }
   const epoch = crypto.randomUUID();
+  // Encode the server epoch and message sequence in a resumable SSE frame.
   const frame = (m: Message) =>
     "id: " + epoch + ":" + m.seq + "\ndata: " + JSON.stringify(m) + "\n\n";
 
+  // Return one page of room history before the optional cursor.
   app.get<{ Querystring: { before?: string } }>(
     "/messages",
     async ({ query }, reply) => {
@@ -96,6 +104,7 @@ export function createApp(
     },
   );
 
+  // Save a human message and trigger the agent only on a new mention.
   app.post<{ Body: Send }>(
     "/messages",
     {
@@ -133,6 +142,7 @@ export function createApp(
     },
   );
 
+  // Resume the event stream or send a fresh snapshot for an invalid cursor.
   app.get("/events", (request, reply) => {
     reply.hijack();
     const stream = reply.raw;
@@ -177,11 +187,13 @@ export function createApp(
           : stream.write(": ping\n\n"),
       20000,
     );
+    // Release the heartbeat and subscription when the client disconnects.
     stream.on("close", () => {
       clearInterval(timer);
       streams.delete(stream);
     });
   });
+  // End open event streams so shutdown can finish.
   app.addHook("preClose", async () => {
     for (const stream of streams.keys()) stream.end();
   });

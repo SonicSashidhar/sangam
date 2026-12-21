@@ -5,6 +5,7 @@ import type { Message, Send } from "./chat.ts";
 // Keep the original storage key so the renamed demo retains its history.
 const room = "sharma-general-store";
 
+// Prepare room queries and mark interrupted agent runs as failed.
 export function openMessages(db: DatabaseSync) {
   // Only one server owns this SQLite file. Never repeat a paid call after restart.
   db.exec(
@@ -16,6 +17,7 @@ export function openMessages(db: DatabaseSync) {
   const finish =
     db.prepare(`UPDATE agent_runs SET response_message_id=?,status=?,decision=?,reason=?,summary=?,suggested_reply=?,input_tokens=?,output_tokens=?,latency_ms=?
  WHERE trigger_message_id=? AND status='RUNNING'`);
+  // Commit related writes together or roll them all back on error.
   function transaction<T>(work: () => T) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -52,6 +54,7 @@ export function openMessages(db: DatabaseSync) {
     "SELECT coalesce(max(seq),0) AS seq FROM messages WHERE room=?",
   );
   return {
+    // Save a new human message and start its agent run in the same transaction.
     save({ sender, id, text }: Send & { sender: string }) {
       return transaction(() => {
         const result = insert.run(room, sender, id, text, Date.now());
@@ -61,6 +64,7 @@ export function openMessages(db: DatabaseSync) {
         return { message, created };
       });
     },
+    // Load the current society agent settings for the next decision.
     agent() {
       return db
         .prepare(
@@ -68,6 +72,7 @@ export function openMessages(db: DatabaseSync) {
         )
         .get() as Agent;
     },
+    // Store the public reply and private run outcome atomically.
     answer(m: Message, result: Outcome) {
       return transaction(() => {
         const now = Date.now();
@@ -100,6 +105,7 @@ export function openMessages(db: DatabaseSync) {
         return saved;
       });
     },
+    // Build chronological model context from this resident’s last five exchanges.
     context(m: Message) {
       return context
         .all(room, m.sender, m.seq)
@@ -109,15 +115,19 @@ export function openMessages(db: DatabaseSync) {
           { role: "assistant" as const, content: String(row.answer) },
         ]);
     },
+    // Return up to 30 messages in reading order before the cursor.
     page(before = Number.MAX_SAFE_INTEGER) {
       return (page.all(room, before) as Message[]).reverse();
     },
+    // Fetch missed messages plus one extra to detect a replay beyond 30.
     after(seq: number) {
       return replay.all(room, seq) as Message[];
     },
+    // Read the latest room sequence for the stream cursor.
     latest() {
       return Number(last.get(room)!.seq);
     },
+    // Release the SQLite connection when the server shuts down.
     close() {
       db.close();
     },

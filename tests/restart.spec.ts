@@ -9,6 +9,7 @@ test("both phones recover after the server stops between commit and retry", asyn
   browser,
 }, info) => {
   const db = info.outputPath("restart.sqlite");
+  // Start a separate server process against the same temporary database.
   const start = async (port: string) => {
     const child = spawn(
       process.execPath,
@@ -29,6 +30,7 @@ test("both phones recover after the server stops between commit and retry", asyn
       if (url)
         return {
           url,
+          // Wait for the child process to exit before reusing its port.
           stop: async () => {
             child.kill();
             await exit;

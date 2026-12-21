@@ -9,6 +9,7 @@ import type { Send, Message } from "../src/chat.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "../src/app.ts";
+// Sign in through the demo API and return the session cookie for test requests.
 async function login(app: ReturnType<typeof createApp>, phone = "9000000001") {
   const step = await app.inject({
     method: "POST",
@@ -32,6 +33,7 @@ test("validate messages and deduplicate retries per sender", async (t) => {
     return app.close();
   });
   const payload = { id: crypto.randomUUID(), text: "नमस्ते" };
+  // Vary one field or session while retaining the original message ID.
   const post = (changes = {}, session = cookies) =>
     app.inject({
       method: "POST",
@@ -89,6 +91,7 @@ test("SSE reconnect replays only missed messages and resets stale cursors", asyn
     app.server.closeAllConnections();
     return app.close();
   });
+  // Read the first SSE response for a new or resumed connection.
   async function firstFrame(cursor = "") {
     const response = await fetch(url + "/events", {
       headers: { "Last-Event-ID": cursor, cookie: "sangam=" + cookies.sangam },
@@ -108,6 +111,7 @@ test("SSE reconnect replays only missed messages and resets stale cursors", asyn
       await reader.cancel();
     }
   }
+  // Add a fresh message to the stream replay fixture.
   const post = (text: string) =>
     app.inject({
       method: "POST",
@@ -135,6 +139,7 @@ test("32 messages keep their order, timestamps and retry keys across restart", a
     await app.close();
     rmSync(dir, { recursive: true, force: true });
   });
+  // Send through the current server instance before or after a restart.
   const post = (payload: Send, session = cookies) =>
     app.inject({ method: "POST", url: "/messages", cookies: session, payload });
   const sent: Message[] = [];
@@ -186,6 +191,7 @@ test("chat requires a session and registration needs a verified phone", async (t
     ).statusCode,
     401,
   );
+  // Start a challenge for the phone number under test.
   const otp = (phone: string) =>
     app.inject({
       method: "POST",
@@ -196,6 +202,7 @@ test("chat requires a session and registration needs a verified phone", async (t
   const cookies = {
     challenge: (await otp("+91 90000 00001")).cookies[0].value,
   };
+  // Try a code against the same challenge to verify single use.
   const verify = (otp: string) =>
     app.inject({
       method: "POST",
@@ -234,6 +241,7 @@ test("renaming preserves ownership and logging out revokes just one session", as
       payload: { id: crypto.randomUUID(), text: "Hello" },
     })
   ).json();
+  // Submit profile changes under the original session.
   const patch = (payload: object) =>
     app.inject({ url: "/users/me", method: "PATCH", cookies, payload });
   assert.equal(
@@ -266,6 +274,7 @@ test("mentions use only the resident's last five exchanges and a retry generates
   t.after(() => app.close());
   const cookies = await login(app);
   const other = await login(app, "9000000002");
+  // Send a mention with optional overrides for identity and retry ID.
   const post = (text: string, session = cookies, id = crypto.randomUUID()) =>
     app.inject({
       method: "POST",
@@ -379,6 +388,7 @@ test("decision checks reject unauthorized claims, unsupported facts and unsafe a
     sources: ["gym"],
     reply: "Open 6 AM to 10 PM.",
   };
+  // Validate a decision against the fixed gym schedule.
   const decide = (question: string, data: unknown = answer) =>
     validateDecision(data, question, { gym: "6 AM to 10 PM" });
   assert.equal(decide("Gym hours?").action, "ANSWER");
@@ -440,6 +450,7 @@ test("persist a private escalation once across a retry and restart", async (t) =
     text: "@Society Reserve the clubhouse",
     id: crypto.randomUUID(),
   };
+  // Replay the same booking request to check for duplicate escalations.
   const send = () =>
     app.inject({ method: "POST", url: "/messages", cookies, payload });
   assert.equal((await send()).statusCode, 201);

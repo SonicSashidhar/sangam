@@ -65,6 +65,7 @@ const tool: Anthropic.Tool = {
   },
 };
 
+// Record a failure reason while keeping provider details out of chat.
 export function failure(reason: string): Outcome {
   return {
     action: null,
@@ -72,8 +73,10 @@ export function failure(reason: string): Outcome {
     reply: "Society Sahayak is unavailable. Please try again later.",
   };
 }
+// Accept only short text fields from the model.
 const clean = (x: unknown) =>
   typeof x === "string" && x.length <= 500 ? x.trim() : "";
+// Keep the summary and draft private while directing residents to the secretary.
 function review(
   reason: string,
   question: string,
@@ -93,6 +96,7 @@ function review(
   };
 }
 
+// Check the model’s decision against safety rules and cited FAQ entries.
 export function validateDecision(
   raw: unknown,
   question: string,
@@ -145,6 +149,7 @@ export function validateDecision(
     return review("MISSING_KNOWLEDGE", question);
   const facts = data.sources.map((k) => knowledge[k]).join(" ");
   // A resident may ask about a time inside the published hours, e.g. 7 AM.
+  // Normalize numbers and clock times before checking the reply against its sources.
   const numbers = (s: string) =>
     s
       .toLowerCase()
@@ -164,6 +169,7 @@ export function validateDecision(
   return { action: "ANSWER", reason: "GROUNDED", reply };
 }
 
+// Configure the DeepSeek client only when an API key is available.
 export function deepseek(key?: string) {
   if (!key?.trim()) return;
   const client = new Anthropic({
@@ -172,6 +178,7 @@ export function deepseek(key?: string) {
     timeout: 15000,
     maxRetries: 0,
   });
+  // Request one structured decision and attach its reported token usage.
   return async (
     messages: Anthropic.MessageParam[],
     agent: Agent,

@@ -10,18 +10,23 @@ declare module "fastify" {
     account: Identity | null;
   }
 }
+// Derive a database lookup key without storing the raw cookie.
 const hash = (s = "") => createHash("sha256").update(s).digest("hex");
+// Generate a fresh random secret for a challenge or session.
 const token = () => randomBytes(32).toString("hex");
 const options = { httpOnly: true, sameSite: "strict", path: "/" } as const;
 const lifetime = 30 * 86400;
+// Read a trimmed string from an untrusted request body.
 const field = (body: unknown, key: string) => {
   const value = (body as Record<string, unknown> | null)?.[key];
   return typeof value === "string" ? value.trim() : "";
 };
+// Reject empty, oversized or control-character display names.
 function nameOf(body: unknown) {
   const name = field(body, "name");
   return name.length <= 40 && !/[\x00-\x1f\x7f]/.test(name) ? name : "";
 }
+// Register sign-in, profile and session checks for the chat API.
 export function registerAuth(
   app: FastifyInstance,
   db: DatabaseSync,
@@ -37,11 +42,13 @@ export function registerAuth(
   const challenge = db.prepare(
     "SELECT * FROM challenges WHERE hash=? AND expires>?",
   );
+  // Revoke the current session and close its event streams.
   const forget = (req: FastifyRequest) => {
     const id = hash(req.cookies.sangam);
     db.prepare("DELETE FROM sessions WHERE hash=?").run(id);
     endSession(id);
   };
+  // Consume the challenge and issue a new 30-day session cookie.
   function login(req: FastifyRequest, reply: FastifyReply, user: User) {
     forget(req);
     db.prepare("DELETE FROM challenges WHERE hash=?").run(
@@ -58,6 +65,7 @@ export function registerAuth(
       .setCookie("sangam", secret, { ...options, maxAge: lifetime });
     return user;
   }
+  // Check the session before granting access to protected routes.
   app.addHook("preHandler", async (req, reply) => {
     const path = req.routeOptions.url;
     if (!path || !/^\/(auth\/|users\/|messages$|events$)/.test(path)) return;
@@ -77,6 +85,7 @@ export function registerAuth(
     if (!user) return reply.code(401).send({ error: "Please sign in again." });
     req.account = user;
   });
+  // Start a five-minute demo challenge for a normalized mobile number.
   app.post("/auth/request-otp", async (req, reply) => {
     const phone = field(req.body, "phone")
       .replace(/[ -]/g, "")
@@ -99,6 +108,7 @@ export function registerAuth(
     reply.setCookie("challenge", code, { ...options, maxAge: 300 });
     return { phone };
   });
+  // Verify the demo code and route new users to profile setup.
   app.post("/auth/verify-otp", async (req, reply) => {
     const id = hash(req.cookies.challenge);
     const step = challenge.get(id, Date.now());
@@ -113,6 +123,7 @@ export function registerAuth(
     db.prepare("UPDATE challenges SET verified=1 WHERE hash=?").run(id);
     return { needsProfile: true };
   });
+  // Create a profile only after verification of the challenge phone number.
   app.post("/auth/complete-profile", async (req, reply) => {
     const step = challenge.get(hash(req.cookies.challenge), Date.now());
     if (!step?.verified)
@@ -128,7 +139,9 @@ export function registerAuth(
     ).run(randomUUID(), phone, name);
     return login(req, reply, byPhone.get(phone) as User);
   });
+  // Return the account attached to this session.
   app.get("/auth/me", async (req) => req.account);
+  // Change only the display name and notify connected clients.
   app.patch("/users/me", async (req, reply) => {
     const name = nameOf(req.body);
     if (!name || Object.keys(req.body as object).some((k) => k !== "name"))
@@ -143,10 +156,12 @@ export function registerAuth(
     rename({ id, name, phone });
     return { id, name, phone };
   });
+  // Revoke the session and clear its browser cookie.
   app.post("/auth/logout", async (req, reply) => {
     forget(req);
     reply.clearCookie("sangam", options);
     return { ok: true };
   });
+  // Identify the session associated with a live chat stream.
   return (req: FastifyRequest) => hash(req.cookies.sangam);
 }

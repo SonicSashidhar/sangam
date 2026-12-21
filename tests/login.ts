@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+// Complete browser sign-in and wait for seeded users to enter the room.
 export async function login(p: Page, url: string, phone = "9000000001") {
   await p.goto(url);
   await p.getByLabel("Mobile number").fill(phone);

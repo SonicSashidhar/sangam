@@ -9,4 +9,5 @@ export type Message = Send & {
   time: number;
 };
 export const limit = 1000;
+// Scope client message IDs to their sender when merging chat updates.
 export const key = (m: Message) => m.sender + ":" + m.id;

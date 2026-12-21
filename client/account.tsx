@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { User } from "../src/chat";
 
+// Send an account request and treat a 401 as a signed-out session.
 async function request(path: string, data?: object) {
   const res = await fetch(
     path,
@@ -18,9 +19,11 @@ async function request(path: string, data?: object) {
   return result;
 }
 
+// Track the current account separately from connection failures.
 export function useAccount() {
   const [user, set] = useState<User | null>();
   const [failed, fail] = useState(false);
+  // Reload the session after startup or a lost connection.
   const refresh = () =>
     request("/auth/me")
       .then((u) => {
@@ -34,6 +37,7 @@ export function useAccount() {
   return { user, set, failed, refresh };
 }
 
+// Show phone verification, registration or profile editing for the current step.
 export function Account({
   user,
   done,
@@ -51,6 +55,7 @@ export function Account({
   const [name, edit] = useState(user?.name || "");
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
+  // Submit the current account step and prevent duplicate requests.
   async function submit(logout = false) {
     if (busy) return;
     fail("");

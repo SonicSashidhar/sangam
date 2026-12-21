@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
 import { key, limit, type Send, type Message, type User } from "../src/chat";
 import "./style.css";
 
+// Draw the society illustration without downloading an image.
 function Society() {
   return (
     <svg viewBox="0 0 180 116" aria-hidden="true">
@@ -69,6 +70,7 @@ const format = new Intl.DateTimeFormat("en-IN", {
   hour: "numeric",
   minute: "2-digit",
 });
+// Show the appropriate screen for the current session.
 function App() {
   const { user, set, failed, refresh } = useAccount();
   if (user === undefined)
@@ -84,6 +86,7 @@ function App() {
   if (!user) return <Account done={set} />;
   return <Chat key={user.id} me={user} change={set} refresh={refresh} />;
 }
+// Keep the room history, draft and live connection together for one resident.
 function Chat({
   me,
   change,
@@ -104,26 +107,33 @@ function Chat({
   const follow = useRef(true);
   const anchor = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Subscribe to room events for the lifetime of this chat.
   useEffect(() => {
     const stream = new EventSource("/events");
+    // Mark the room connected when the event stream opens.
     stream.onopen = () => status("Connected");
+    // Recheck the session if the browser stops reconnecting.
     stream.onerror = () => {
       status("Reconnecting");
       if (stream.readyState === EventSource.CLOSED) refresh();
     };
+    // Clear the chat when another tab signs out of this session.
     stream.addEventListener("logout", () => {
       stream.close();
       change(null);
     });
+    // Apply a name change to the profile and previously loaded messages.
     stream.addEventListener("rename", (e) => {
       const { id, name } = JSON.parse(e.data);
       if (id === me.id) change({ ...me, name });
       set((prev) => prev.map((m) => (m.sender === id ? { ...m, name } : m)));
     });
+    // Replace local history when the server sends a fresh snapshot.
     stream.addEventListener("snapshot", (e) => {
       follow.current = true;
       set(JSON.parse(e.data));
     });
+    // Merge live messages without duplicating a send acknowledgement.
     stream.onmessage = (e) => {
       const m: Message = JSON.parse(e.data);
       set((prev) =>
@@ -132,6 +142,7 @@ function Chat({
     };
     return () => stream.close();
   }, []);
+  // Keep the reading position stable when earlier messages load.
   useLayoutEffect(() => {
     const el = list.current!;
     if (anchor.current) {
@@ -139,6 +150,7 @@ function Chat({
       anchor.current = 0;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
   }, [messages, pending]);
+  // Fetch the page preceding the oldest visible message.
   async function older() {
     try {
       const res = await fetch("/messages?before=" + messages[0].seq);
@@ -159,6 +171,7 @@ function Chat({
   const suggest = partial && "@society".startsWith(partial.toLowerCase());
   const showSuggestion =
     suggest && !pending && draft.length - partial.length + 9 <= limit;
+  // Complete the partial handle or prepend it to the draft.
   function mention() {
     const next = suggest
       ? draft.slice(0, -partial.length) + "@Society "
@@ -166,6 +179,7 @@ function Chat({
     if (next.length <= limit) type(next);
     input.current?.focus();
   }
+  // Send the draft and reuse its message ID if delivery needs a retry.
   async function send() {
     if (!draft.trim() || (pending && !error)) return;
     const m = pending || {

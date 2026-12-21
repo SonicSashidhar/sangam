@@ -157,6 +157,8 @@ function Chat({
   }
   const partial = draft.match(/(?:^|\s)(@\w*)$/)?.[1];
   const suggest = partial && "@society".startsWith(partial.toLowerCase());
+  const showSuggestion =
+    suggest && !pending && draft.length - partial.length + 9 <= limit;
   function mention() {
     const next = suggest
       ? draft.slice(0, -partial.length) + "@Society "
@@ -302,7 +304,7 @@ function Chat({
         </div>
       </div>
       <footer>
-        {suggest && !pending && draft.length - partial.length + 9 <= limit && (
+        {showSuggestion && (
           <button class="suggest" onClick={mention}>
             @Society · Society Sahayak
           </button>
@@ -336,7 +338,17 @@ function Chat({
             readOnly={!!pending}
             onInput={(e) => type(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              if (e.isComposing || e.shiftKey) return;
+              if (
+                showSuggestion &&
+                (e.key === "Tab" || e.key === "Enter") &&
+                !e.ctrlKey &&
+                !e.altKey &&
+                !e.metaKey
+              ) {
+                e.preventDefault();
+                mention();
+              } else if (e.key === "Enter") {
                 e.preventDefault();
                 send();
               }

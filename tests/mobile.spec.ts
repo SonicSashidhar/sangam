@@ -132,3 +132,19 @@ test("mention suggestion and labelled unavailable reply survive refresh", async 
   await expect(agent).toContainText("Society Sahayak");
   await page.screenshot({ path: "test-results/society.png" });
 });
+
+test("Tab and Enter complete a mention before sending", async ({ page }) => {
+  await login(page, "/");
+  const input = page.getByRole("textbox");
+  for (const key of ["Tab", "Enter"]) {
+    await input.fill("Hi @so");
+    await input.press(key);
+    await expect(input).toHaveValue("Hi @Society ");
+    await expect(input).toBeFocused();
+  }
+  await input.pressSequentially("Pool hours?");
+  await input.press("Enter");
+  await expect(page.locator("article.mine").last()).toContainText(
+    "Hi @Society Pool hours?",
+  );
+});

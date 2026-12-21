@@ -111,3 +111,24 @@ test("logging out closes the same session in a second tab", async ({
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(second.getByLabel("Mobile number")).toBeEditable();
 });
+
+test("mention suggestion and labelled unavailable reply survive refresh", async ({
+  page,
+}) => {
+  await login(page, "/");
+  const input = page.getByRole("textbox");
+  await input.fill("@so");
+  await page
+    .getByRole("button", { name: "@Society · Society Sahayak" })
+    .click();
+  await expect(input).toHaveValue("@Society ");
+  await input.pressSequentially("When does the gym open?");
+  await input.press("Enter");
+  const agent = page.locator("article.agent").last();
+  await expect(agent).toContainText("unavailable");
+  await expect(agent.locator("em")).toHaveText("AI");
+  await expect(agent.locator(".quote")).toContainText("gym open");
+  await page.reload();
+  await expect(agent).toContainText("Society Sahayak");
+  await page.screenshot({ path: "test-results/society.png" });
+});

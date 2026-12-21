@@ -14,7 +14,12 @@ test("both phones recover after the server stops between commit and retry", asyn
       process.execPath,
       ["--import", "tsx", "src/server.ts", "--production"],
       {
-        env: { ...process.env, PORT: port, SANGAM_DB: db },
+        env: {
+          ...process.env,
+          PORT: port,
+          SANGAM_DB: db,
+          DEEPSEEK_API_KEY: "",
+        },
         stdio: ["ignore", "pipe", "inherit"],
       },
     );

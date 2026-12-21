@@ -3,6 +3,8 @@ export type Send = { id: string; text: string };
 export type Message = Send & {
   sender: string;
   name: string;
+  agent: string | null;
+  replyTo: number | null;
   seq: number;
   time: number;
 };

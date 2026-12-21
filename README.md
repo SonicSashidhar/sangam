@@ -1,10 +1,10 @@
-# Sangam · v0.3
+# Sangam · v0.4
 
 A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
 ## Run locally
 
-Use Node 22.14+ and npm. No credentials or external services are required.
+Use Node 22.14+ and npm. Human chat needs no credentials. Live FAQ replies require a DeepSeek API key.
 
 ```sh
 npm ci
@@ -24,14 +24,18 @@ Send a message in one window and reply from the other. Enter sends and Shift+Ent
 
 The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobile testing. Set PORT in the shell to change the port. The example env file documents the default.
 
-## Society Sahayak demo plan
+## Society Sahayak
 
-Priya is the society secretary and Rahul is a resident. The current build supports human chat. The planned multi-agent demo uses two separate participants in Gulmohar Heights.
+1. Create a local `.env` beside package.json if needed. Set `DEEPSEEK_API_KEY` there and restart the server. Keep the key private. The server reads the environment first and uses the file for missing variables.
+2. Sign in as Rahul and tap **@Society** or type @ to select the agent. Send “@Society When is the pool open?” and then “@Society What about Monday?” Replies carry an AI label and link to the original question.
+3. Ask about gym and clubhouse hours, visitor parking, garbage collection, quiet hours or the maintenance office. Booking requests should direct residents to Priya. This version cannot grant approval or send a request to her inbox.
+4. Send a message without a mention. It should reach the room without calling DeepSeek.
 
-- **Society Sahayak** (`@Society`) answers questions about clubhouse hours and asks Priya to approve reservations.
-- **Maintenance Desk** (`@Maintenance`) explains repair procedures and routes requests for a technician to a human.
+The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model picks an answer from the English FAQ in `src/society.ts`. Only approved answer text reaches the room. An incorrect selection is still possible.
 
-While Rahul waits for clubhouse approval, he can ask Maintenance Desk how to report a lift fault. Only the mentioned agent answers. Priya’s decision goes back to the original booking thread. A private clubhouse closure note should affect Society Sahayak alone.
+The provider receives the current question and up to five previous question/answer pairs from that resident and agent in this room. Do not include private details in questions. Other residents see the shared chat. Ordinary messages, credentials and profile fields are excluded from model context.
+
+If the key is missing, a request fails or the model returns an invalid choice, the agent posts an unavailable message. Ask again after resolving the issue. Tests use isolated data and simulated provider responses.
 
 ## How delivery works
 
@@ -48,7 +52,7 @@ On first connection the stream sends the latest 30 messages. GET /messages?befor
 
 ## Local storage
 
-Back up an existing v0.2 database before upgrading. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
+Back up the SQLite file before upgrading. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
 
 To test persistence, send a message, stop the server with Ctrl+C, run `npm run dev` again and refresh both tabs. The same message should still be visible. Use one server per database.
 
@@ -69,6 +73,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No SMS, AI, private chats or approvals yet. v0.4 introduces rooms and membership checks.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats or approvals yet. In-flight generations are lost if the process stops. The next milestone covers escalation decisions.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.4 — Society Sahayak
 
-- Switched the demo to Gulmohar Heights for the Society Sahayak scenario. Existing accounts and messages are unchanged. Agent routing is planned for a later release.
+- Switched the demo to Gulmohar Heights for the Society Sahayak scenario. Existing accounts and messages are unchanged. Multiple agents remain planned for a later release.
+- Added a mention shortcut, autocomplete and labelled AI replies linked to the question. SQLite preserves replies and prevents duplicate answers.
+- DeepSeek Flash selects an English answer through the Anthropic TypeScript SDK. Only explicit @Society mentions invoke it. Previous turns are scoped to the resident.
+- Preserved six existing local messages, users and sessions through the migration. Nine Node tests and six Chrome tests passed, including simulated SDK responses and the missing-key path. Live API quality remains unverified.
+- The production build estimates 9.67 kB compressed JS and 11.73 kB total assets. Median throttled cold navigation to text entry was 1.738 seconds at 360 px. No typing indicator in this release.
 
 ## v0.3 — Phone sign-in and profiles
 

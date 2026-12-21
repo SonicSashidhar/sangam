@@ -1,3 +1,4 @@
+import { mention, type deepseek } from "./society.ts";
 import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
@@ -5,14 +6,21 @@ import type { ServerResponse } from "node:http";
 import { limit, type Message, type Send } from "./chat.ts";
 
 import { openMessages } from "./messages.ts";
-export function createApp(path = ":memory:") {
+export function createApp(
+  path = ":memory:",
+  ask?: ReturnType<typeof deepseek>,
+) {
   const app = Fastify({
     bodyLimit: 8192,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   });
   const db = openDatabase(path);
   const store = openMessages(db);
-  app.addHook("onClose", async () => store.close());
+  let closed = false;
+  app.addHook("onClose", async () => {
+    closed = true;
+    store.close();
+  });
   const streams = new Map<
     ServerResponse,
     { session: string; expires: number }
@@ -38,6 +46,31 @@ export function createApp(path = ":memory:") {
       ),
   );
 
+  // shortcut: in-flight work lives in this process until durable human handoffs are introduced.
+  const active = new Set<string>();
+  async function respond(m: Message) {
+    let text = "Society Sahayak is unavailable. Please try again later.";
+    if (ask && active.size < 4 && !active.has(m.sender)) {
+      active.add(m.sender);
+      try {
+        const question = m.text.replace(mention, " ").trim();
+        text = question
+          ? await ask([
+              ...store.context(m),
+              { role: "user", content: question },
+            ])
+          : "Ask me about the gym, clubhouse or visitor parking.";
+      } catch {
+        app.log.warn("Society Sahayak could not answer");
+      } finally {
+        active.delete(m.sender);
+      }
+    } else if (ask)
+      text = "I’m still handling another request. Please ask again shortly.";
+    if (closed) return;
+    const saved = store.answer(m.seq, text);
+    if (saved) broadcast(frame(saved));
+  }
   const epoch = crypto.randomUUID();
   const frame = (m: Message) =>
     "id: " + epoch + ":" + m.seq + "\ndata: " + JSON.stringify(m) + "\n\n";
@@ -84,7 +117,12 @@ export function createApp(path = ":memory:") {
           ? message
           : reply.code(409).send({ error: "Message ID reused" });
       broadcast(frame(message));
-      return reply.code(201).send(message);
+      reply.code(201).send(message);
+      if (mention.test(message.text))
+        void respond(message).catch(() =>
+          app.log.error("Could not store the agent reply"),
+        );
+      return reply;
     },
   );
 

@@ -11,6 +11,6 @@ export default defineConfig({
   webServer: {
     command: "npm run start",
     port: 4173,
-    env: { PORT: "4173", SANGAM_DB: ":memory:" },
+    env: { PORT: "4173", SANGAM_DB: ":memory:", DEEPSEEK_API_KEY: "" },
   },
 });

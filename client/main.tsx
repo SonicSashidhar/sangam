@@ -155,6 +155,15 @@ function Chat({
       warn(true);
     }
   }
+  const partial = draft.match(/(?:^|\s)(@\w*)$/)?.[1];
+  const suggest = partial && "@society".startsWith(partial.toLowerCase());
+  function mention() {
+    const next = suggest
+      ? draft.slice(0, -partial.length) + "@Society "
+      : "@Society " + draft;
+    if (next.length <= limit) type(next);
+    input.current?.focus();
+  }
   async function send() {
     if (!draft.trim() || (pending && !error)) return;
     const m = pending || {
@@ -214,7 +223,13 @@ function Chat({
         </div>
       </header>
       <nav>
-        <span>Shared demo room</span>
+        <button
+          class="ask"
+          disabled={!!pending || draft.length + 9 > limit}
+          onClick={mention}
+        >
+          @Society <em>AI</em>
+        </button>
         <button aria-label="My profile" onClick={() => show(true)}>
           {me.name} · Profile
         </button>
@@ -239,7 +254,9 @@ function Chat({
           <section>
             <Society />
             <h2>Welcome, {me.name}!</h2>
-            <p>Send a message to everyone in the society chat.</p>
+            <p>
+              Chat with residents or ask @Society about facilities and rules.
+            </p>
             <button
               disabled={!!pending}
               onClick={() => {
@@ -264,8 +281,19 @@ function Chat({
                   })}
                 </div>
               )}
-              <article class={m.sender === me.id ? "mine" : ""}>
-                <b>{m.name}</b>
+              <article
+                class={m.agent ? "agent" : m.sender === me.id ? "mine" : ""}
+              >
+                <b>
+                  {m.name}
+                  {m.agent && <em>AI</em>}
+                </b>
+                {m.replyTo && (
+                  <div class="quote">
+                    {messages.find((q) => q.seq === m.replyTo)?.text ||
+                      "Earlier question"}
+                  </div>
+                )}
                 {m.text}
                 <time>{format.format(m.time)}</time>
               </article>
@@ -274,6 +302,11 @@ function Chat({
         </div>
       </div>
       <footer>
+        {suggest && !pending && draft.length - partial.length + 9 <= limit && (
+          <button class="suggest" onClick={mention}>
+            @Society · Society Sahayak
+          </button>
+        )}
         {error && (
           <div role="alert">
             Delivery unconfirmed. Retry safely.{" "}
@@ -298,7 +331,7 @@ function Chat({
             rows={1}
             aria-label="Message"
             maxLength={limit}
-            placeholder="Type a message…"
+            placeholder="Message or @Society"
             value={draft}
             readOnly={!!pending}
             onInput={(e) => type(e.currentTarget.value)}

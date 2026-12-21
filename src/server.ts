@@ -1,6 +1,12 @@
 import { createApp } from "./app.ts";
 import { resolve } from "node:path";
-const app = createApp(process.env.SANGAM_DB || "data/sangam.sqlite");
+import { existsSync } from "node:fs";
+import { deepseek } from "./society.ts";
+if (existsSync(".env")) process.loadEnvFile();
+const app = createApp(
+  process.env.SANGAM_DB || "data/sangam.sqlite",
+  deepseek(process.env.DEEPSEEK_API_KEY),
+);
 if (process.argv.includes("--production")) {
   await app.register(import("@fastify/compress"), {
     threshold: 256,

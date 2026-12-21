@@ -1,3 +1,4 @@
+import { deepseek, facts } from "../src/society.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -251,4 +252,101 @@ test("renaming preserves ownership and logging out revokes just one session", as
     (await app.inject({ url: "/auth/me", cookies: other })).json().name,
     "Priya S",
   );
+});
+
+test("mentions use only the resident's last five exchanges and a retry generates once", async (t) => {
+  const calls: string[][] = [];
+  const app = createApp(":memory:", async (messages) => {
+    calls.push(messages.map((m) => String(m.content)));
+    return facts.gym;
+  });
+  t.after(() => app.close());
+  const cookies = await login(app);
+  const other = await login(app, "9000000002");
+  const post = (text: string, session = cookies, id = crypto.randomUUID()) =>
+    app.inject({
+      method: "POST",
+      url: "/messages",
+      cookies: session,
+      payload: { text, id },
+    });
+  await post("Hello!");
+  await post("me@society.com @societyNews");
+  assert.equal(calls.length, 0);
+  await post("@Society private question", other);
+  for (let i = 0; i < 6; i++) await post("@Society question " + i);
+  const id = crypto.randomUUID();
+  const original = await post("Hi @SOCIETY, on Sundays?", cookies, id);
+  assert.equal(
+    (await post("Hi @SOCIETY, on Sundays?", cookies, id)).statusCode,
+    200,
+  );
+  assert.equal(calls.length, 8);
+  const sent = calls.at(-1)!;
+  assert.equal(sent.length, 11);
+  assert.equal(sent[0], "@Society question 1");
+  assert.doesNotMatch(sent.join(" "), /private|900000|Hello!/);
+  const history = (await app.inject({ url: "/messages", cookies })).json<
+    Message[]
+  >();
+  const replies = history.filter((m) => m.replyTo === original.json().seq);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].name, "Society Sahayak");
+  assert.equal(replies[0].text, facts.gym);
+});
+test("DeepSeek request through Anthropic SDK uses FAQ choices and rejects arbitrary output", async (t) => {
+  let choice = "pool";
+  const requests: Request[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(input, init));
+      return Response.json({
+        id: "test",
+        type: "message",
+        role: "assistant",
+        model: "deepseek-flash",
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: choice }],
+        usage: { input_tokens: 10, output_tokens: 1 },
+      });
+    },
+  );
+  const ask = deepseek("unit-test-key")!;
+  const messages = [{ role: "user" as const, content: "Pool hours?" }];
+  assert.equal(await ask(messages), facts.pool);
+  const req = requests[0];
+  assert.equal(new URL(req.url).pathname, "/anthropic/v1/messages");
+  assert.equal(new URL(req.url).host, "api.deepseek.com");
+  assert.ok(
+    req.headers.get("authorization") === "Bearer unit-test-key" ||
+      req.headers.get("x-api-key") === "unit-test-key",
+  );
+  const body = await req.json();
+  assert.equal(body.model, "deepseek-flash");
+  assert.deepEqual(body.thinking, { type: "disabled" });
+  choice = "Booking confirmed";
+  await assert.rejects(ask(messages), /Invalid FAQ/);
+});
+test("failed requests never expose provider errors and chat continues", async (t) => {
+  const app = createApp(":memory:", async () => {
+    throw Error("private provider error");
+  });
+  t.after(() => app.close());
+  const cookies = await login(app);
+  for (const text of ["@Society gym?", "hello"])
+    await app.inject({
+      method: "POST",
+      url: "/messages",
+      cookies,
+      payload: { id: crypto.randomUUID(), text },
+    });
+  const rows = (await app.inject({ url: "/messages", cookies })).json<
+    Message[]
+  >();
+  assert.equal(rows.length, 3);
+  assert.match(rows[1].text, /unavailable/);
+  assert.doesNotMatch(rows[1].text, /private/);
+  assert.equal(rows[2].text, "hello");
 });

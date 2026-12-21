@@ -73,3 +73,9 @@ The database enforces uniqueness on room, sender and client message ID. A succes
 The browser sends an opaque random session token in an HTTP-only SameSite Strict cookie. SQLite stores its SHA-256 digest and a 30-day expiry. HTTP requests and EventSource use the same cookie. Logout deletes the session and closes its live streams. Other sessions remain active. A public deployment would require real phone verification, HTTPS with secure cookies, abuse controls and room access rules.
 
 Display names can change. Messages reference a stable user ID and query the current name for display. The migration maps the two legacy senders in a transaction and fails on an unknown legacy identity. User records contain no global admin flag. Room membership belongs in v0.4.
+
+## ADR 004 — Explicit mentions and bounded FAQ replies
+
+**Accepted in v0.4.** The existing room has one seeded agent owned by Priya. The server accepts only human messages from authenticated clients. It triggers generation only for a newly inserted message containing a standalone @Society mention. The server publishes saved responses through the existing SSE channel. Each response references one unique triggering message. Only the server can write agent replies.
+
+DeepSeek Flash chooses an FAQ key via the Anthropic SDK. Keeping answer text in code limits responses to known facts and avoids unauthorized confirmations. This limits flexibility for complex questions. Five past exchanges give follow-ups context without sending the full room. The API call has a 15-second timeout with no automatic retry. Limit active calls to one per resident and four overall in this process. A busy response invites the resident to ask later. Durable runs, approvals, typing indicators and multi-agent routing remain deferred.

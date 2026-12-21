@@ -343,3 +343,41 @@ section h2 {
     padding: 20px;
   }
 }
+nav .ask,
+.agent b,
+.suggest {
+  color: #305890;
+}
+nav .ask {
+  background: #eaf1ff;
+}
+.agent {
+  background: #f4f8ff;
+  border-left: 3px solid #7e9bc7;
+}
+em {
+  display: inline-block;
+  font: 700 11px system-ui;
+  letter-spacing: 0.5px;
+  background: #d6e4fb;
+  padding: 2px 5px;
+  border-radius: 5px;
+  margin-left: 5px;
+}
+.quote {
+  font-size: 13px;
+  background: #e7eef9;
+  margin: 6px 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #3c526c;
+}
+.suggest {
+  display: block;
+  text-align: left;
+  width: 100%;
+  padding: 0 8px;
+}

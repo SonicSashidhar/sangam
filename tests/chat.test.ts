@@ -470,4 +470,99 @@ test("persist a private escalation once across a retry and restart", async (t) =
   const history = await app.inject({ url: "/messages", cookies });
   assert.doesNotMatch(history.body, /Private|suggested_reply|tokens/);
   assert.equal(history.json()[1].seq, run.response_message_id);
+  const inbox = await app.inject({ url: "/escalations", cookies });
+  assert.equal(inbox.json().length, 1);
+  assert.equal(inbox.json()[0].status, "OPEN");
+  assert.equal(inbox.json()[0].draft, "Private draft");
+});
+
+test("only the owner can review and competing approvals produce one public reply and audit event", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sangam-review-"));
+  const path = join(dir, "test.sqlite");
+  const calls: string[][] = [];
+  const app = createApp(path, async (messages) => {
+    calls.push(messages.map((m) => String(m.content)));
+    if (calls.length > 1)
+      return {
+        action: "ANSWER",
+        reply: "The gym opens at 6 AM.",
+        reason: "GROUNDED",
+      };
+    return {
+      action: "ESCALATE",
+      reason: "APPROVAL_REQUIRED",
+      reply: "Awaiting review.",
+      summary: "Private context",
+      draft: "Please send a time slot.",
+    };
+  });
+  const db = new DatabaseSync(path);
+  t.after(async () => {
+    await app.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const owner = await login(app),
+    second = await login(app),
+    member = await login(app, "9000000002");
+  // Send as the requesting member unless a different session is specified.
+  const post = (text: string, detailFor?: number, cookies = member) =>
+    app.inject({
+      method: "POST",
+      url: "/messages",
+      cookies,
+      payload: { text, id: crypto.randomUUID(), detailFor },
+    });
+  const q = (await post("@Society Reserve the clubhouse")).json();
+  assert.equal((await app.inject("/escalations")).statusCode, 401);
+  assert.equal(
+    (await app.inject({ url: "/escalations", cookies: member })).statusCode,
+    403,
+  );
+  const [review] = (
+    await app.inject({ url: "/escalations", cookies: owner })
+  ).json();
+  assert.equal(review.requester, "Rahul");
+  assert.equal((await post("Hijack", q.seq, owner)).statusCode, 409);
+  await post("@Society 5 PM", q.seq);
+  assert.equal(calls.length, 1);
+  await post("@Society gym?");
+  assert.equal(calls.length, 2);
+  const url = "/escalations/" + review.id + "/resolve";
+  // Submit a decision from one browser session.
+  const decide = (
+    cookies: typeof owner,
+    payload: object = { action: "APPROVE" },
+  ) => app.inject({ method: "POST", url, cookies, payload });
+  assert.equal((await decide(member)).statusCode, 403);
+  assert.equal(
+    (await decide(owner, { action: "APPROVE", reply: "fake" })).statusCode,
+    400,
+  );
+  assert.equal(
+    (await decide(owner, { action: "EDIT", reply: "  " })).statusCode,
+    400,
+  );
+  const results = await Promise.all([decide(owner), decide(second)]);
+  assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
+  assert.equal(calls.length, 2);
+  const msg = results.find((r) => r.statusCode === 200)!.json();
+  assert.equal(msg.text, review.draft);
+  assert.equal(msg.reviewer, "Priya");
+  assert.equal(msg.replyTo, q.seq);
+  assert.equal((await post("Late", q.seq)).statusCode, 409);
+  const audit = db.prepare("SELECT * FROM audit_events").all();
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].sent_text, review.draft);
+  assert.equal(audit[0].action, "APPROVE");
+  assert.equal(audit[0].actor, "demo-1");
+  assert.equal(
+    db
+      .prepare("SELECT status FROM agent_runs WHERE trigger_message_id=?")
+      .get(q.seq)!.status,
+    "COMPLETED",
+  );
+  await post("@Society follow up");
+  assert.ok(calls[2].includes(review.draft));
+  assert.ok(!calls[2].includes("Awaiting review."));
 });

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6 — Human review
+
+- Added an owner-only inbox, live pending count, resident follow-ups and resolved history. Owners can approve the draft, edit it or reply under their own name.
+- Added persistent escalations and decision auditing. Only one resolution per question can commit. Existing pending runs are imported at startup during migration.
+- Verified the local migration preserved all 24 messages, accounts, sessions and runs and imported one open request. The live DeepSeek check used a separate in-memory database.
+- Twelve Node tests and eight Chrome tests cover approval, conflicts, private drafts, session checks and mobile interaction. Production assets total 13.65 kB gzipped. Median cold load to text entry was 1.761 seconds in throttled Chrome at 360 px.
+- Follow-ups require **Add details**. There is no booking management, takeover or timeout. Mock OTP remains for local demonstration only.
+
 ## v0.5 — Agent decisions
 
 - Replaced FAQ selection with generated answers, pending human review and safe refusals. Agent settings and FAQ entries now live in SQLite.

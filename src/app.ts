@@ -3,7 +3,7 @@ import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
 import type { ServerResponse } from "node:http";
-import { limit, type Message, type Send } from "./chat.ts";
+import { limit, type Message, type Send, type Resolution } from "./chat.ts";
 
 import { openMessages } from "./messages.ts";
 // Build the chat server with its database, session checks and optional agent.
@@ -25,7 +25,7 @@ export function createApp(
   });
   const streams = new Map<
     ServerResponse,
-    { session: string; expires: number }
+    { session: string; expires: number; user: string }
   >();
   // Send a room event to every connected session that has not expired.
   function broadcast(frame: string) {
@@ -51,6 +51,51 @@ export function createApp(
       ),
   );
 
+  // Count only pending requests owned by this agent owner.
+  function inboxEvent(owner: string) {
+    const row = store.pending(owner);
+    return "event: inbox\ndata: " + JSON.stringify(row) + "\n\n";
+  }
+  // Signal a changed inbox without putting summaries or drafts on the shared stream.
+  function notifyOwner() {
+    const owner = store.owner();
+    const event = inboxEvent(owner);
+    for (const [stream, meta] of streams)
+      if (meta.user === owner && meta.expires > Date.now()) stream.write(event);
+  }
+  // List pending and resolved reviews for the signed-in owner.
+  app.get("/escalations", async (req, reply) => {
+    const owner = req.account!.id;
+    if (owner !== store.owner()) return reply.code(403).send();
+    return store.inbox(owner);
+  });
+  // Accept a server-side draft or the exact text written by the owner.
+  app.post<{ Params: { id: string }; Body: Resolution }>(
+    "/escalations/:id/resolve",
+    async (req, reply) => {
+      const owner = req.account!.id;
+      if (owner !== store.owner()) return reply.code(403).send();
+      const { body } = req;
+      if (
+        !/^\d+$/.test(req.params.id) ||
+        !Number.isSafeInteger(Number(req.params.id)) ||
+        !body ||
+        (body.action === "APPROVE"
+          ? Object.keys(body).length !== 1
+          : !["EDIT", "REPLY"].includes(body.action) ||
+            typeof body.reply !== "string" ||
+            !body.reply.trim() ||
+            body.reply.length > limit ||
+            Object.keys(body).length !== 2)
+      )
+        return reply.code(400).send();
+      const saved = store.resolve(Number(req.params.id), owner, body);
+      if (typeof saved === "number") return reply.code(saved).send();
+      broadcast(frame(saved));
+      notifyOwner();
+      return saved;
+    },
+  );
   const active = new Set<string>();
   // Run a mention within concurrency limits and publish the saved outcome.
   async function respond(m: Message) {
@@ -83,6 +128,7 @@ export function createApp(
     if (closed) return;
     const saved = store.answer(m, result);
     if (saved) broadcast(frame(saved));
+    if (saved?.waiting) notifyOwner();
   }
   const epoch = crypto.randomUUID();
   // Encode the server epoch and message sequence in a resumable SSE frame.
@@ -116,6 +162,11 @@ export function createApp(
           properties: {
             id: { type: "string", format: "uuid" },
 
+            detailFor: {
+              type: "integer",
+              minimum: 1,
+              maximum: Number.MAX_SAFE_INTEGER,
+            },
             text: {
               type: "string",
               minLength: 1,
@@ -127,14 +178,19 @@ export function createApp(
       },
     },
     async ({ body, account }, reply) => {
-      const { message, created } = store.save({ ...body, sender: account!.id });
+      const result = store.save({ ...body, sender: account!.id });
+      if (!result)
+        return reply.code(409).send({ error: "Request no longer open" });
+      const { message, created } = result;
       if (!created)
-        return message.text === body.text
+        return message.text === body.text &&
+          message.replyTo === (body.detailFor ?? null)
           ? message
           : reply.code(409).send({ error: "Message ID reused" });
       broadcast(frame(message));
       reply.code(201).send(message);
-      if (mention.test(message.text))
+      if (body.detailFor) notifyOwner();
+      else if (mention.test(message.text))
         void respond(message).catch(() =>
           app.log.error("Could not store the agent reply"),
         );
@@ -179,7 +235,9 @@ export function createApp(
       );
     }
     const expires = request.account!.expires;
-    streams.set(stream, { session: sessionKey(request), expires });
+    const user = request.account!.id;
+    streams.set(stream, { session: sessionKey(request), expires, user });
+    if (user === store.owner()) stream.write(inboxEvent(user));
     const timer = setInterval(
       () =>
         expires <= Date.now()

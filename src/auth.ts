@@ -68,7 +68,11 @@ export function registerAuth(
   // Check the session before granting access to protected routes.
   app.addHook("preHandler", async (req, reply) => {
     const path = req.routeOptions.url;
-    if (!path || !/^\/(auth\/|users\/|messages$|events$)/.test(path)) return;
+    if (
+      !path ||
+      !/^\/(auth\/|users\/|messages$|events$|escalations(?:\/|$))/.test(path)
+    )
+      return;
     reply.header("Cache-Control", "no-store");
     if (req.headers["sec-fetch-site"] === "cross-site")
       return reply.code(403).send();
@@ -145,12 +149,9 @@ export function registerAuth(
   app.patch("/users/me", async (req, reply) => {
     const name = nameOf(req.body);
     if (!name || Object.keys(req.body as object).some((k) => k !== "name"))
-      return reply
-        .code(400)
-        .send({
-          error:
-            "Only your display name can be changed. Use 1 to 40 characters.",
-        });
+      return reply.code(400).send({
+        error: "Only your display name can be changed. Use 1 to 40 characters.",
+      });
     const { id, phone } = req.account!;
     db.prepare("UPDATE users SET name=? WHERE id=?").run(name, id);
     rename({ id, name, phone });

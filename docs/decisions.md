@@ -87,3 +87,11 @@ DeepSeek Flash chooses an FAQ key via the Anthropic SDK. Keeping answer text in 
 Use the society calendar in India for relative days and facility hours. No resident time zone is requested. The resident’s display name is included in the prompt.
 
 A human mention and its run start commit together. The public response and final run update also commit together. WAITING_FOR_ADMIN records private material for future review without notifying anyone yet. One server owns the file. On restart it marks interrupted runs FAILED to avoid automatically repeating a paid request.
+
+## ADR 006 — Owner review and exact delivery
+
+A model run tracks execution and cost. An escalation tracks an owner decision. The agent owner controls the inbox. Room participants receive the public holding message and final reply. Only the owner receives a count over SSE and fetches private details on demand. For future WhatsApp or SMS notifications, enqueue an owner-only link after commit and exclude the question and draft from the preview.
+
+Pause one question. The requester can attach public follow-ups with **Add details**. This explicit link avoids asking the model to infer which request is pending. Other questions continue through normal routing.
+
+A transaction claims an OPEN escalation, records ANSWERED, writes the approved or human-authored reply, appends an audit event, closes the escalation and completes the run. No second model call may rewrite approved text. Partial unique indexes allow one initial agent answer and one reviewed answer per question. The owner’s personal reply is a one-time intervention. It does not mute the agent.

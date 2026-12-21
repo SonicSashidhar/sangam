@@ -1,6 +1,6 @@
 import { mention, type Agent, type Outcome } from "./society.ts";
 import type { DatabaseSync } from "node:sqlite";
-import type { Message, Send } from "./chat.ts";
+import type { Message, Send, Resolution, Review } from "./chat.ts";
 
 // Keep the original storage key so the renamed demo retains its history.
 const room = "sharma-general-store";
@@ -30,19 +30,25 @@ export function openMessages(db: DatabaseSync) {
     }
   }
   const columns = `seq,coalesce(sender,agent) AS sender,agent,reply_to AS replyTo,id,text,time,
+ (SELECT name FROM users WHERE users.id=messages.reviewed_by) AS reviewer,
+ (SELECT substr(q.text,1,140) FROM messages q WHERE q.seq=messages.reply_to) AS quote,
+ (SELECT q.sender FROM agent_runs r JOIN escalations e ON e.run_id=r.id JOIN messages q ON q.seq=r.trigger_message_id WHERE r.response_message_id=messages.seq AND e.status='OPEN') AS waiting,
  coalesce((SELECT name FROM users WHERE users.id=messages.sender),(SELECT name FROM agents WHERE agents.id=messages.agent)) AS name`;
-  const insert = db.prepare(`INSERT INTO messages(room,sender,id,text,time)
-    VALUES(?,?,?,?,?) ON CONFLICT(room,sender,id) DO NOTHING`);
+  const insert =
+    db.prepare(`INSERT INTO messages(room,sender,id,text,time,reply_to)
+    VALUES(?,?,?,?,?,?) ON CONFLICT(room,sender,id) DO NOTHING`);
   const lookup = db.prepare(
     `SELECT ${columns} FROM messages WHERE room=? AND sender=? AND id=?`,
   );
   const answer =
     db.prepare(`INSERT INTO messages(room,agent,reply_to,id,text,time)
- VALUES(?, 'society',?,?,?,?) ON CONFLICT(reply_to) DO NOTHING RETURNING ${columns}`);
+ VALUES(?, 'society',?,?,?,?) ON CONFLICT DO NOTHING RETURNING seq`);
   const context =
     db.prepare(`SELECT q.text AS question,a.text AS answer FROM messages q
  JOIN messages a ON a.reply_to=q.seq AND a.room=q.room
- WHERE q.room=? AND q.sender=? AND a.agent='society' AND q.seq<?
+ WHERE q.room=? AND q.sender=? AND q.seq<?
+ AND (a.reviewed_by IS NOT NULL OR (a.agent='society' AND NOT EXISTS
+ (SELECT 1 FROM messages f WHERE f.reply_to=q.seq AND f.reviewed_by IS NOT NULL)))
  ORDER BY q.seq DESC LIMIT 5`);
   const page = db.prepare(
     `SELECT ${columns} FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30`,
@@ -53,14 +59,115 @@ export function openMessages(db: DatabaseSync) {
   const last = db.prepare(
     "SELECT coalesce(max(seq),0) AS seq FROM messages WHERE room=?",
   );
+  const bySeq = db.prepare(`SELECT ${columns} FROM messages WHERE seq=?`);
+  const ownerQuery = db.prepare("SELECT owner FROM agents WHERE id='society'");
+  const openRequest =
+    db.prepare(`SELECT 1 FROM escalations e JOIN agent_runs r ON e.run_id=r.id
+    JOIN messages q ON q.seq=r.trigger_message_id WHERE e.status='OPEN' AND q.seq=? AND q.sender=? AND q.room=?`);
   return {
-    // Save a new human message and start its agent run in the same transaction.
-    save({ sender, id, text }: Send & { sender: string }) {
+    // Restrict inbox notifications and actions to the seeded agent's owner.
+    owner() {
+      return String(ownerQuery.get()!.owner);
+    },
+    // Count pending items without fetching any private text.
+    pending(owner: string) {
+      return db
+        .prepare(
+          "SELECT count(*) AS count FROM escalations e JOIN agent_runs r ON r.id=e.run_id JOIN agents a ON a.id=r.agent_id WHERE a.owner=? AND e.status='OPEN'",
+        )
+        .get(owner);
+    },
+    // Fetch private review data only for agents owned by this account.
+    inbox(owner: string) {
+      return db
+        .prepare(
+          `SELECT e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
+      q.text AS question,r.reason,r.summary,r.suggested_reply AS draft, v.sent_text AS sent, v.action, admin.name AS actor,
+      (SELECT json_group_array(d.text ORDER BY d.seq) FROM messages d WHERE d.reply_to=q.seq AND d.sender=q.sender AND d.reviewed_by IS NULL) AS details
+      FROM escalations e JOIN agent_runs r ON r.id=e.run_id JOIN agents a ON a.id=r.agent_id
+      JOIN messages q ON q.seq=r.trigger_message_id JOIN users u ON u.id=q.sender
+      LEFT JOIN audit_events v ON v.escalation_id=e.id LEFT JOIN users admin ON admin.id=v.actor
+      WHERE a.owner=? ORDER BY e.id DESC`,
+        )
+        .all(owner)
+        .map(
+          (row) =>
+            ({ ...row, details: JSON.parse(String(row.details)) }) as Review,
+        );
+    },
+    // Claim the open request, publish exactly one response and audit it in a single commit.
+    resolve(id: number, owner: string, body: Resolution) {
       return transaction(() => {
-        const result = insert.run(room, sender, id, text, Date.now());
+        const row = db
+          .prepare(
+            `SELECT e.run_id,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
+          FROM escalations e JOIN agent_runs r ON e.run_id=r.id JOIN agents a ON a.id=r.agent_id
+          JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=?`,
+          )
+          .get(id, owner);
+        if (!row) return 404;
+        const text =
+          body.action === "APPROVE"
+            ? String(row.suggested_reply ?? "")
+            : body.reply;
+        if (!text.trim()) return 400;
+        if (
+          !db
+            .prepare(
+              "UPDATE escalations SET status='ANSWERED' WHERE id=? AND status='OPEN'",
+            )
+            .run(id).changes
+        )
+          return 409;
+        const now = Date.now(),
+          human = body.action === "REPLY";
+        const seq = db
+          .prepare(
+            `INSERT INTO messages(room,sender,agent,reply_to,id,text,time,reviewed_by)
+          VALUES(?,?,?,?,?,?,?,?)`,
+          )
+          .run(
+            row.room,
+            human ? owner : null,
+            human ? null : row.agent_id,
+            row.trigger_message_id,
+            crypto.randomUUID(),
+            text,
+            now,
+            owner,
+          ).lastInsertRowid;
+        db.prepare(
+          "INSERT INTO audit_events(escalation_id,actor,action,original_draft,sent_text,created_at) VALUES(?,?,?,?,?,?)",
+        ).run(id, owner, body.action, row.suggested_reply, text, now);
+        db.prepare(
+          "UPDATE escalations SET status='CLOSED', resolution_id=? WHERE id=?",
+        ).run(seq, id);
+        db.prepare("UPDATE agent_runs SET status='COMPLETED' WHERE id=?").run(
+          row.run_id,
+        );
+        return bySeq.get(seq) as Message;
+      });
+    },
+    // Save a new human message and start its agent run in the same transaction.
+    save({ sender, id, text, detailFor }: Send & { sender: string }) {
+      return transaction(() => {
+        if (detailFor && !openRequest.get(detailFor, sender, room)) {
+          const existing = lookup.get(room, sender, id) as Message | undefined;
+          if (!existing) return null;
+          return { message: existing, created: false };
+        }
+        const result = insert.run(
+          room,
+          sender,
+          id,
+          text,
+          Date.now(),
+          detailFor ?? null,
+        );
         const message = lookup.get(room, sender, id) as Message;
         const created = result.changes === 1;
-        if (created && mention.test(text)) start.run(message.seq, message.time);
+        if (created && !detailFor && mention.test(text))
+          start.run(message.seq, message.time);
         return { message, created };
       });
     },
@@ -82,7 +189,7 @@ export function openMessages(db: DatabaseSync) {
           crypto.randomUUID(),
           result.reply,
           now,
-        ) as Message | undefined;
+        ) as { seq: number } | undefined;
         if (!saved) return;
         const status =
           result.action === "ESCALATE"
@@ -102,7 +209,11 @@ export function openMessages(db: DatabaseSync) {
           Math.max(0, now - m.time),
           m.seq,
         );
-        return saved;
+        if (status === "WAITING_FOR_ADMIN")
+          db.prepare(
+            "INSERT INTO escalations(run_id,created_at) SELECT id,? FROM agent_runs WHERE trigger_message_id=?",
+          ).run(now, m.seq);
+        return bySeq.get(saved.seq) as Message;
       });
     },
     // Build chronological model context from this resident’s last five exchanges.

@@ -1,3 +1,4 @@
+import { Inbox } from "./inbox";
 import { Account, useAccount } from "./account";
 import { render } from "preact";
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
@@ -96,6 +97,10 @@ function Chat({
   change: (user: User | null) => void;
   refresh: () => void;
 }) {
+  const [signal, signalInbox] = useState<{ count: number }>();
+  const [inbox, openInbox] = useState(false);
+  const [closedDetail, markClosed] = useState(false);
+  const [detail, attach] = useState<Message | null>(null);
   const [profile, show] = useState(false);
   const [messages, set] = useState<Message[]>([]);
   const [state, status] = useState("Connecting");
@@ -110,6 +115,7 @@ function Chat({
   // Subscribe to room events for the lifetime of this chat.
   useEffect(() => {
     const stream = new EventSource("/events");
+    stream.addEventListener("inbox", (e) => signalInbox(JSON.parse(e.data)));
     // Mark the room connected when the event stream opens.
     stream.onopen = () => status("Connected");
     // Recheck the session if the browser stops reconnecting.
@@ -137,19 +143,29 @@ function Chat({
     stream.onmessage = (e) => {
       const m: Message = JSON.parse(e.data);
       set((prev) =>
-        prev.some((x) => key(x) === key(m)) ? prev : [...prev, m],
+        prev.some((x) => key(x) === key(m))
+          ? prev
+          : [
+              ...prev.map((x) =>
+                m.reviewer && x.waiting && x.replyTo === m.replyTo
+                  ? { ...x, waiting: null }
+                  : x,
+              ),
+              m,
+            ],
       );
     };
     return () => stream.close();
   }, []);
   // Keep the reading position stable when earlier messages load.
   useLayoutEffect(() => {
-    const el = list.current!;
+    const el = list.current;
+    if (!el) return;
     if (anchor.current) {
       el.scrollTop += el.scrollHeight - anchor.current;
       anchor.current = 0;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
-  }, [messages, pending]);
+  }, [messages, pending, inbox, profile]);
   // Fetch the page preceding the oldest visible message.
   async function older() {
     try {
@@ -185,7 +201,9 @@ function Chat({
     const m = pending || {
       id: crypto.randomUUID(),
       text: draft.trim(),
+      detailFor: detail?.replyTo ?? undefined,
     };
+    markClosed(false);
     busy(m);
     fail(false);
     follow.current = true;
@@ -200,6 +218,12 @@ function Chat({
         change(null);
         return;
       }
+      if (res.status === 409 && m.detailFor) {
+        attach(null);
+        busy(null);
+        markClosed(true);
+        return;
+      }
       if (!res.ok) throw Error();
       const saved: Message = await res.json();
       set((prev) =>
@@ -208,11 +232,16 @@ function Chat({
           : [...prev, saved].sort((a, b) => a.seq - b.seq),
       );
       busy(null);
+      attach(null);
       type("");
     } catch {
       fail(true);
     }
   }
+  if (inbox && signal)
+    return (
+      <Inbox signal={signal} back={() => openInbox(false)} refresh={refresh} />
+    );
   if (profile)
     return (
       <Account
@@ -237,6 +266,15 @@ function Chat({
             {state}
           </small>
         </div>
+        {signal && (
+          <button
+            class="inboxLink"
+            aria-live="polite"
+            onClick={() => openInbox(true)}
+          >
+            Inbox <strong>{signal.count}</strong>
+          </button>
+        )}
       </header>
       <nav>
         <button
@@ -307,10 +345,35 @@ function Chat({
                 {m.replyTo && (
                   <div class="quote">
                     {messages.find((q) => q.seq === m.replyTo)?.text ||
+                      m.quote ||
                       "Earlier question"}
                   </div>
                 )}
                 {m.text}
+                {m.waiting && (
+                  <div class="waiting">
+                    Awaiting review{" "}
+                    {me.id === m.waiting && (
+                      <button
+                        disabled={!!pending}
+                        onClick={() => {
+                          markClosed(false);
+                          attach(m);
+                          input.current?.focus();
+                        }}
+                      >
+                        Add details
+                      </button>
+                    )}
+                  </div>
+                )}
+                {m.reviewer && (
+                  <div class="approval">
+                    {m.agent
+                      ? "✓ Approved by " + m.reviewer
+                      : "✓ Human admin reply"}
+                  </div>
+                )}
                 <time>{format.format(m.time)}</time>
               </article>
             </div>
@@ -318,7 +381,20 @@ function Chat({
         </div>
       </div>
       <footer>
-        {showSuggestion && (
+        {closedDetail && (
+          <div role="alert">
+            This request has closed. Your draft is now a regular chat message.
+          </div>
+        )}
+        {detail && (
+          <div class="attach">
+            <span>Adding to {detail.quote}</span>
+            <button disabled={!!pending} onClick={() => attach(null)}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {!detail && showSuggestion && (
           <button class="suggest" onClick={mention}>
             @Society · Society Sahayak
           </button>
@@ -347,13 +423,19 @@ function Chat({
             rows={1}
             aria-label="Message"
             maxLength={limit}
-            placeholder="Message or @Society"
+            placeholder={
+              detail ? "Add details to this request" : "Message or @Society"
+            }
             value={draft}
             readOnly={!!pending}
-            onInput={(e) => type(e.currentTarget.value)}
+            onInput={(e) => {
+              markClosed(false);
+              type(e.currentTarget.value);
+            }}
             onKeyDown={(e) => {
               if (e.isComposing || e.shiftKey) return;
               if (
+                !detail &&
                 showSuggestion &&
                 (e.key === "Tab" || e.key === "Enter") &&
                 !e.ctrlKey &&

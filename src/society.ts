@@ -76,7 +76,7 @@ export function failure(reason: string): Outcome {
 // Accept only short text fields from the model.
 const clean = (x: unknown) =>
   typeof x === "string" && x.length <= 500 ? x.trim() : "";
-// Keep the summary and draft private while directing residents to the secretary.
+// Keep the summary and draft private while the owner reviews the request.
 function review(
   reason: string,
   question: string,
@@ -90,9 +90,7 @@ function review(
       clean(data?.draft) ||
       "Please share any details the secretary should check.",
     reply:
-      reason === "APPROVAL_REQUIRED"
-        ? "This needs the society secretary’s approval. Please contact the secretary directly."
-        : "I don’t have enough verified information. Please check with the society secretary.",
+      "I’ve sent this to the society secretary for review. I’ll share the reply here.",
   };
 }
 

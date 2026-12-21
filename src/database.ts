@@ -8,8 +8,8 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 5) return db;
-  if (version !== 0 && version !== 3 && version !== 4) {
+  if (version === 6) return db;
+  if (version !== 0 && version !== 3 && version !== 4 && version !== 5) {
     db.close();
     throw Error("Unsupported database version");
   }
@@ -38,7 +38,7 @@ export function openDatabase(path: string) {
  CREATE INDEX room_history ON messages(room,seq);
  PRAGMA user_version=3; COMMIT;`);
     }
-    if (version !== 4)
+    if (version < 4)
       db.exec(`BEGIN IMMEDIATE;
  CREATE TABLE agents(id TEXT PRIMARY KEY,name TEXT NOT NULL,owner TEXT NOT NULL REFERENCES users(id)) STRICT;
  INSERT INTO agents VALUES ('society','Society Sahayak','demo-1');
@@ -54,7 +54,8 @@ export function openDatabase(path: string) {
  DROP TABLE legacy;
  CREATE INDEX room_history ON messages(room,seq);
  PRAGMA user_version=4; COMMIT;`);
-    db.exec(`BEGIN IMMEDIATE;
+    if (version < 5)
+      db.exec(`BEGIN IMMEDIATE;
  ALTER TABLE agents ADD COLUMN purpose TEXT NOT NULL DEFAULT '';
  ALTER TABLE agents ADD COLUMN behaviour TEXT NOT NULL DEFAULT '';
  ALTER TABLE agents ADD COLUMN knowledge TEXT NOT NULL DEFAULT '{}';
@@ -81,6 +82,40 @@ export function openDatabase(path: string) {
  latency_ms INTEGER,created_at INTEGER NOT NULL
  ) STRICT;
  PRAGMA user_version=5; COMMIT;`);
+    // Rebuild messages with separate uniqueness rules for initial and reviewed replies.
+    db.exec(`PRAGMA foreign_keys=OFF;
+ BEGIN IMMEDIATE;
+ CREATE TABLE messages_v6(
+ seq INTEGER PRIMARY KEY, room TEXT NOT NULL, sender TEXT REFERENCES users(id),
+ agent TEXT REFERENCES agents(id), reply_to INTEGER REFERENCES messages(seq),
+ id TEXT NOT NULL, text TEXT NOT NULL, time INTEGER NOT NULL,
+ reviewed_by TEXT REFERENCES users(id),
+ CHECK((sender IS NULL) != (agent IS NULL)),
+ CHECK(reply_to IS NOT NULL OR (agent IS NULL AND reviewed_by IS NULL)),
+ UNIQUE(room,sender,id)) STRICT;
+ INSERT INTO messages_v6(seq,room,sender,agent,reply_to,id,text,time)
+ SELECT seq,room,sender,agent,reply_to,id,text,time FROM messages;
+ DROP TABLE messages;
+ ALTER TABLE messages_v6 RENAME TO messages;
+ CREATE INDEX room_history ON messages(room,seq);
+ CREATE INDEX thread ON messages(reply_to);
+ CREATE UNIQUE INDEX first_answer ON messages(reply_to) WHERE agent IS NOT NULL AND reviewed_by IS NULL;
+ CREATE UNIQUE INDEX final_answer ON messages(reply_to) WHERE reviewed_by IS NOT NULL;
+ CREATE TABLE escalations(
+ id INTEGER PRIMARY KEY, run_id INTEGER UNIQUE NOT NULL REFERENCES agent_runs(id),
+ status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','ANSWERED','CLOSED')),
+ created_at INTEGER NOT NULL, resolution_id INTEGER UNIQUE REFERENCES messages(seq)
+ ) STRICT;
+ INSERT INTO escalations(run_id,created_at)
+ SELECT id,created_at FROM agent_runs WHERE status='WAITING_FOR_ADMIN';
+ CREATE TABLE audit_events(
+ id INTEGER PRIMARY KEY, escalation_id INTEGER UNIQUE NOT NULL REFERENCES escalations(id),
+ actor TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL CHECK(action IN ('APPROVE','EDIT','REPLY')),
+ original_draft TEXT, sent_text TEXT NOT NULL, created_at INTEGER NOT NULL
+ ) STRICT;`);
+    if (db.prepare("PRAGMA foreign_key_check").get())
+      throw Error("Invalid reference in review migration");
+    db.exec("PRAGMA user_version=6; COMMIT; PRAGMA foreign_keys=ON;");
     return db;
   } catch (error) {
     db.close();

@@ -381,3 +381,155 @@ em {
   width: 100%;
   padding: 0 8px;
 }
+.inboxLink,
+.inbox header button {
+  color: white;
+  background: #ffffff19;
+  padding: 0 10px;
+}
+.inboxLink {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.inboxLink strong {
+  background: #ffe2a0;
+  color: #573a0d;
+  border-radius: 20px;
+  padding: 2px 6px;
+}
+.inbox header button {
+  font-size: 24px;
+  min-width: 44px;
+}
+.inbox nav {
+  gap: 6px;
+}
+.inbox nav button {
+  flex: 1;
+}
+.inbox nav button[aria-pressed="true"],
+.reviewActions .primary {
+  background: #11604b;
+  color: white;
+}
+.reviews {
+  overflow: auto;
+  padding: 14px;
+  flex: 1;
+}
+.review {
+  border: 1px solid #d8dfd6;
+  border-radius: 18px;
+  background: white;
+  padding: 16px;
+  margin-bottom: 14px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.review h2 {
+  font-size: 18px;
+  margin: 9px 0 0;
+}
+.review small {
+  color: #5b6d63;
+}
+.review b,
+.review label {
+  display: block;
+  font-size: 13px;
+  color: #356658;
+  font-weight: 650;
+  margin: 14px 0 5px;
+}
+.review blockquote,
+.draft {
+  padding: 10px 12px;
+  background: #f3f6f4;
+  border-radius: 10px;
+  margin: 9px 0;
+}
+.review blockquote {
+  border-left: 3px solid #8bb7a6;
+}
+.draft {
+  background: #edf3fc;
+  color: #24456e;
+}
+.review textarea {
+  display: block;
+  width: 100%;
+  max-height: 170px;
+  margin-top: 7px;
+  border-radius: 10px;
+  font: 16px/1.4 system-ui;
+}
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.reviewActions button {
+  flex: auto;
+  padding: 0 12px;
+  border: 1px solid #b7d0c7;
+}
+.reviewActions button:disabled {
+  opacity: 0.65;
+}
+.reason,
+.waiting {
+  color: #825010;
+  font-weight: 600;
+  font-size: 13px;
+}
+.reason {
+  display: inline-block;
+  background: #fff0d3;
+  padding: 4px 9px;
+  border-radius: 12px;
+}
+.waiting,
+.attach {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+}
+.waiting button,
+.attach button {
+  padding: 0 5px;
+  font-size: 13px;
+  white-space: nowrap;
+  text-decoration: underline;
+}
+.attach span {
+  font-size: 13px;
+  color: #305890;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.approval,
+.reviews [role="status"] {
+  font-size: 13px;
+  font-weight: 600;
+  color: #13624d;
+  margin: 6px 0;
+}
+@media (max-width: 400px) {
+  header {
+    gap: 8px;
+    padding: 12px;
+  }
+  .avatar {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+  .inboxLink {
+    padding: 0 8px;
+  }
+}

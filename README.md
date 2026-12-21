@@ -1,4 +1,4 @@
-# Sangam · v0.5
+# Sangam · v0.6
 
 A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -34,7 +34,7 @@ The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobi
 The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model calls a single decision tool. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
 
 - **ANSWER** generates a short English response using cited FAQ entries. Try “@Society Can I use the gym at 7 AM?” or “@Society When do the gym and pool open?”
-- **ESCALATE** records a pending request, private summary and draft for approval requests or missing information. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” Contact the secretary directly for now. There is no inbox or notification yet.
+- **ESCALATE** records a pending request, private summary and draft for approval requests or missing information. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” The secretary receives a private in-app notification.
 - **REFUSE** returns a safe response for prohibited advice or an unrelated question.
 
 DeepSeek receives the display name, the society’s local calendar, agent configuration, current question and up to five previous exchanges between that resident and this agent in this room. The app does not request the resident’s time zone or send account phone numbers, login data or ordinary chat as context. Avoid private information in questions and display names.
@@ -47,6 +47,25 @@ To inspect decisions locally, run this query against the demo database. Private 
 SELECT trigger_message_id, decision, reason, status, input_tokens, output_tokens, latency_ms
 FROM agent_runs ORDER BY id DESC LIMIT 10;
 ```
+
+## Review a request
+
+1. Sign in as Rahul in one browser profile and Priya in another. Rahul sends `@Society Can I book the clubhouse on Saturday?`. A holding message appears under his question.
+2. Rahul can choose **Add details** on the pending message to attach a time slot. These follow-ups are public in the room. Ordinary mentions still work independently.
+3. Priya opens **Inbox** in the room header. The pending count updates live. Only the agent owner can fetch the question, context summary, suggested response and follow-ups together in the inbox.
+4. **Approve** sends the stored suggestion. **Edit & send** starts with that suggestion. Both display the agent and the approving human. **Reply yourself** starts blank and sends as the owner. All three publish the exact selected text without another model call.
+5. The response quotes the original question. Priya can check **Resolved** for the decision. A second attempt gets HTTP 409. The demo records an approval message only and has no reservation calendar.
+
+The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. A non-owner gets HTTP 403. Only the owner receives the pending count through SSE.
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN
+    OPEN --> ANSWERED: Owner approves, edits or replies
+    ANSWERED --> CLOSED: Publish and audit in one transaction
+```
+
+The run waits in SQLite as `WAITING_FOR_ADMIN`. Resolving completes it, links the decision to its original question and records the actor, action, draft, final text and time in `audit_events`. The original run keeps its holding message ID. The escalation stores the final message ID. The next agent context uses the reviewed reply instead of the holding message. If the transaction fails, the request stays open.
 
 ## How delivery works
 
@@ -63,7 +82,7 @@ On first connection the stream sends the latest 30 messages. GET /messages?befor
 
 ## Local storage
 
-Back up the SQLite file before upgrading. Version 0.5 adds agent configuration and execution records. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
+Back up the SQLite file before upgrading. Version 0.6 imports all waiting runs into the inbox without rewriting earlier messages. Version 0.5 adds agent configuration and execution records. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
 
 To test persistence, send a message, stop the server with Ctrl+C, run `npm run dev` again and refresh both tabs. The same message should still be visible. Use one server per database.
 
@@ -84,6 +103,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats or approvals yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. The Admin Inbox and approval flow are planned for v0.6.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts. Private agent notes are next in v0.7.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

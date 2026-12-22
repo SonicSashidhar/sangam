@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.13.2 — Personal group search
+
+- Limited group search to the last 500 messages in the requester's exchanges with the addressed agent, including automated and owner replies. The five best matches are returned in chronological order.
+
 ## v0.13.1 — Agent chat search
 
 - Added optional keyword search in the current conversation. A single search returns up to five masked excerpts, with speaker roles and linked request text.

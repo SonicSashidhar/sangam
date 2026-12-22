@@ -1,4 +1,4 @@
-# Sangam · v0.13.1
+# Sangam · v0.13.2
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -95,7 +95,9 @@ When someone mentions an agent, the server also checks the preceding 10 group me
 
 Try reporting “The lift in Tower B has stopped working” as Rahul. As Priya, ask “@Maintenance Has this been resolved?” The agent should identify the Tower B lift in the private review summary and ask the manager to verify the status. Public chat cannot serve as a verified source for an answer.
 
-For older context, try “@Society What time did I ask for in my earlier clubhouse request?” The model can request a keyword search of the previous 500 messages in this conversation. The server checks membership and agent access, then returns up to five excerpts of 240 characters each. Attached details can match their original question. Group search includes eligible public messages from other members. Agent DM search stays within that private conversation. Private drafts, automated replies, takeover markers and other agents’ threads are excluded. The same partial contact masking applies as above.
+For older context, try “@Society What time did I ask for in my earlier clubhouse request?” In groups, `search_chat` searches the last 500 messages exchanged between this resident and this agent in this group. Only requests directed to the agent, attached details and replies to those requests qualify. Replies include automated answers, reviewed responses and messages from the owner during takeover. General discussion, other residents' threads, private drafts and takeover markers are excluded. Agent DM search stays within the last 500 messages in that private conversation and excludes automated replies.
+
+The server checks membership and agent access, then returns up to five matching excerpts of 240 characters each. Attached details can match their original question. The same partial contact masking applies as above.
 
 A search adds a second model call. The model may miss a reference or use a keyword that does not match. Earlier requests give context only. An earlier request for a slot never proves availability or approval. In the run log, `search_hits` is null for no search and zero for an empty result. Usage and latency cover both calls.
 

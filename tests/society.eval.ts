@@ -360,13 +360,17 @@ const groupChats = {
   ],
 };
 // Seed a real conversation beyond the default ten-message window.
-const seed = (text: string) =>
-  store.save("sharma-general-store", {
-    text,
-    id: crypto.randomUUID(),
-    sender: "demo-2",
-  })!.message;
-seed("Could I have the clubhouse from 5 to 8 PM?");
+const seed = (text: string, agent?: "society") =>
+  store.save(
+    "sharma-general-store",
+    {
+      text,
+      id: crypto.randomUUID(),
+      sender: "demo-2",
+    },
+    agent,
+  )!.message;
+seed("Could I have the clubhouse from 5 to 8 PM?", "society");
 for (let i = 0; i < 12; i++) seed("Hello");
 const recall = seed("What was my request?");
 test.after(() => db.close());

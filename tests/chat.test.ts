@@ -1954,7 +1954,14 @@ test("chat search limits, masks and isolates previous authorized turns", (t) => 
     store.save(chat, { sender, id: crypto.randomUUID(), text }, agent)!.message;
   say("clubhouse private", "society", "private");
   say("clubhouse maintenance", "maintenance");
-  say("clubhouse 9000000002 https://example.com", undefined, room, "demo-1");
+  say("clubhouse general");
+  const other = say("clubhouse neighbor", "society", room, "demo-1");
+  store.answer(other, "society", {
+    action: "ANSWER",
+    reason: "CONVERSATIONAL",
+    reply: "clubhouse neighbor reply",
+  });
+  say("clubhouse 9000000002 https://example.com", "society");
   const req = say("clubhouse booking", "society");
   store.answer(req, "society", {
     action: "ESCALATE",
@@ -1970,15 +1977,18 @@ test("chat search limits, masks and isolates previous authorized turns", (t) => 
     id: crypto.randomUUID(),
   });
   const m = say("clubhouse now", "society");
-  say("clubhouse future");
+  say("clubhouse future", "society");
   const hits = store.search(m, "society", "CLUBHOUSE");
-  assert.equal(hits.length, 3);
-  assert.equal(hits[0].speaker, "Other member");
+  assert.deepEqual(
+    hits.map((h) => h.speaker),
+    ["Current user", "Current user", "Agent", "Current user"],
+  );
+  assert.match(hits[2].text, /waiting/);
   assert.match(hits[0].text, /redacted/);
-  assert.match(hits[2].text, /5 to 8 PM/);
+  assert.match(hits[3].text, /5 to 8 PM/);
   assert.doesNotMatch(
     JSON.stringify(hits),
-    /private|maintenance|waiting|INTERNAL|PRIVATE|9000000002|example|future|now/,
+    /private|maintenance|general|neighbor|INTERNAL|PRIVATE|9000000002|example|future|now/,
   );
   assert.deepEqual(store.search(m, "society", "%_*"), []);
   const dm = say("my slot?", "society", "private");
@@ -1988,8 +1998,28 @@ test("chat search limits, masks and isolates previous authorized turns", (t) => 
     store.search({ ...dm, sender: "demo-1" }, "society", "clubhouse"),
     [],
   );
-  for (let i = 0; i < 7; i++) say("clubhouse " + i);
-  assert.equal(store.search(say("question"), "society", "clubhouse").length, 5);
+  say("slot priority", "society");
+  for (let i = 0; i < 7; i++) say("slot " + i, "society");
+  for (let i = 0; i < 500; i++) say("slot unrelated");
+  const search = () =>
+    store
+      .search(say("question", "society"), "society", "slot priority")
+      .map((h) => h.text);
+  assert.deepEqual(search(), [
+    "slot priority",
+    "slot 3",
+    "slot 4",
+    "slot 5",
+    "slot 6",
+  ]);
+  for (let i = 0; i < 492; i++) say("filler", "society");
+  assert.deepEqual(search(), [
+    "slot 2",
+    "slot 3",
+    "slot 4",
+    "slot 5",
+    "slot 6",
+  ]);
 });
 test("one tool round trip combines usage and cannot search again", async (t) => {
   const db = openDatabase(":memory:"),

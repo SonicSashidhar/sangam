@@ -198,3 +198,7 @@ The bundled SQLite in the Node 22.14 development environment reported `no such m
 The model supplies only a query. The server derives the requester, conversation, agent and cursor from the triggering message and checks current access before reading. Search stays off the phone and adds at most one extra provider call. Chat excerpts remain untrusted. Only applicable notes and FAQ entries can support a factual answer. Store the result count and total usage without logging search terms or duplicate excerpts.
 
 The 37-case live run used one search, 38 agent calls and 37 judge calls. All 37 decisions and grades passed. The recall case also passed separately against seeded SQLite history beyond the recent discussion window. These results describe individual runs.
+
+## v0.13.2 — Personal group search
+
+Group search identifies a directed request by its stored agent run and requester. Attached details and public replies inherit scope from that request. Filtering before the 500-message limit keeps unrelated group activity from displacing personal history. SQLite may scan more than 500 room rows to collect those messages. The server ranks matches by distinct terms, breaks ties by recency and presents the best five chronologically. The separate ten-message group discussion window and agent DM search are unchanged.

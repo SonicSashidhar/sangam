@@ -83,8 +83,19 @@ export function openMessages(db: DatabaseSync) {
       AND (r.agent_id IS NULL OR r.agent_id=?)
       AND (q.sender IS NULL OR q.sender<>? OR (m.reply_to IS NOT NULL AND m.reviewed_by IS NULL))
     ORDER BY m.seq`);
-  // Limit the room scan before joining threads, excluding automatic replies and system markers.
-  const searchable = db.prepare(`
+  // Filter by the routed request before counting the last 500 group messages.
+  const groupSearch = db.prepare(`
+    SELECT m.seq,m.text,m.sender,m.reviewed_by,t.kind,
+      CASE WHEN m.reply_to IS NOT NULL THEN q.text END AS topic
+    FROM messages m
+    JOIN messages q ON q.seq=coalesce(m.reply_to,m.seq) AND q.room=m.room
+    JOIN agent_runs r ON r.trigger_message_id=q.seq
+    LEFT JOIN takeover_events t ON t.message=m.seq
+    WHERE m.room=? AND m.seq<? AND q.sender=? AND r.agent_id=?
+      AND (m.sender=q.sender OR m.agent=r.agent_id OR m.reviewed_by IS NOT NULL OR t.kind='SAY')
+      AND (t.kind IS NULL OR t.kind='SAY')
+    ORDER BY m.seq DESC LIMIT 500`);
+  const dmSearch = db.prepare(`
     WITH recent AS (
       SELECT seq,sender,reviewed_by,reply_to,text FROM messages
       WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 500
@@ -411,19 +422,20 @@ export function openMessages(db: DatabaseSync) {
       const terms = [
         ...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu)),
       ].slice(0, 5);
-      if (
-        !terms.length ||
-        !db
-          .prepare(
-            `SELECT 1 FROM memberships WHERE room=? AND user=? AND
-        (EXISTS(SELECT 1 FROM room_agents WHERE room=? AND agent=?) OR
-         EXISTS(SELECT 1 FROM agent_chats WHERE room=? AND resident=? AND agent=?))`,
-          )
-          .get(m.room, m.sender, m.room, agent, m.room, m.sender, agent)
-      )
-        return [];
-      return searchable
-        .all(m.room, m.seq, m.room, agent)
+      if (!terms.length) return [];
+      const access = db
+        .prepare(
+          `
+        SELECT EXISTS(SELECT 1 FROM room_agents WHERE room=? AND agent=?) AS in_group,
+          EXISTS(SELECT 1 FROM agent_chats WHERE room=? AND resident=? AND agent=?) AS in_dm
+        FROM memberships WHERE room=? AND user=?`,
+        )
+        .get(m.room, agent, m.room, m.sender, agent, m.room, m.sender);
+      if (!access?.in_group && !access?.in_dm) return [];
+      const rows = access.in_group
+        ? groupSearch.all(m.room, m.seq, m.sender, agent)
+        : dmSearch.all(m.room, m.seq, m.room, agent);
+      return rows
         .flatMap((row) => {
           const text = publicSnippet(row.text),
             topic = row.topic ? publicSnippet(row.topic) : "";
@@ -435,7 +447,7 @@ export function openMessages(db: DatabaseSync) {
               ? "Owner"
               : row.sender === m.sender
                 ? "Current user"
-                : "Other member";
+                : "Agent";
           const prefix = topic ? "Re: " + topic.slice(0, 80) + " — " : "";
           const index = terms
             .map((term) => text.toLowerCase().indexOf(term))

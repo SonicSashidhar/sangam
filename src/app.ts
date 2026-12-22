@@ -208,6 +208,7 @@ export function createApp(
           [...store.context(m, target.id), { role: "user", content: question }],
           agent,
           m.name,
+          store.discussion(m, target.id),
         );
         // Discard a stale answer if notes expired or changed during the model call.
         if (
@@ -305,12 +306,10 @@ export function createApp(
           .get(room, account!.id, body.id) &&
         invites.some((match) => !rooms.canShare(room, account!.id, match[1]))
       )
-        return reply
-          .code(403)
-          .send({
-            error:
-              "Only an owner can send an active invite to its intended recipient in a DM.",
-          });
+        return reply.code(403).send({
+          error:
+            "Only an owner can send an active invite to its intended recipient in a DM.",
+        });
       const addressed = body.detailFor
         ? []
         : targets(body.text).filter((a) => rooms.hasAgent(room, a.id));

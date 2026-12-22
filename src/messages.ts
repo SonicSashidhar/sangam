@@ -5,6 +5,14 @@ import type { Message, Send, Resolution, Review, Note } from "./chat.ts";
 
 import { demoRoom } from "./chat.ts";
 
+// Remove common contact details and links from public snippets before sharing them.
+function publicSnippet(value: unknown) {
+  return String(value).replace(
+    /https?:\/\/\S+|\S+@\S+\.\S+|(?:\+?91[ -]?)?\b[6-9](?:[ -]?\d){9}\b/gi,
+    "[redacted]",
+  );
+}
+
 // Prepare room queries and mark interrupted agent runs as failed.
 export function openMessages(db: DatabaseSync) {
   // Only one server owns this SQLite file. Never repeat a paid call after restart.
@@ -52,6 +60,20 @@ export function openMessages(db: DatabaseSync) {
  AND (a.reviewed_by IS NOT NULL OR (a.agent=r.agent_id AND NOT EXISTS
  (SELECT 1 FROM messages f WHERE f.reply_to=q.seq AND f.reviewed_by IS NOT NULL)))
  ORDER BY q.seq DESC LIMIT 5`);
+  // Inspect a bounded public window before filtering out other agents and duplicate personal turns.
+  const discussion = db.prepare(`
+    WITH recent AS (
+      SELECT seq,sender,reviewed_by,reply_to,text FROM messages
+      WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 10
+    )
+    SELECT u.name AS speaker, substr(m.text,1,240) AS text
+    FROM recent m
+    JOIN users u ON u.id=coalesce(m.reviewed_by,m.sender)
+    LEFT JOIN agent_runs r ON r.trigger_message_id=coalesce(m.reply_to,m.seq)
+    LEFT JOIN messages q ON q.seq=r.trigger_message_id
+    WHERE (r.agent_id IS NULL OR r.agent_id=?)
+      AND (q.sender IS NULL OR q.sender<>? OR (m.reply_to IS NOT NULL AND m.reviewed_by IS NULL))
+    ORDER BY m.seq`);
   const page = db.prepare(
     `SELECT ${columns} FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30`,
   );
@@ -267,6 +289,19 @@ export function openMessages(db: DatabaseSync) {
           ).run(now, m.seq);
         return bySeq.get(saved.seq) as Message;
       });
+    },
+    // Only include discussion from a group where this agent participates.
+    discussion(m: Message, agent: AgentId) {
+      if (
+        !db
+          .prepare("SELECT 1 FROM room_agents WHERE room=? AND agent=?")
+          .get(m.room, agent)
+      )
+        return [];
+      return discussion.all(m.room, m.seq, agent, m.sender).map((row) => ({
+        speaker: publicSnippet(row.speaker),
+        text: publicSnippet(row.text),
+      }));
     },
     // Build chronological model context from this resident’s last five exchanges.
     context(m: Message, agent: AgentId) {

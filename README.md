@@ -1,4 +1,4 @@
-# Sangam · v0.10
+# Sangam · v0.10.1
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -59,7 +59,11 @@ The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint wi
 - **ESCALATE** records a pending request, private summary and draft for approval requests or missing information. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” The secretary receives a private in-app notification.
 - **REFUSE** returns a safe response for prohibited advice or an unrelated question.
 
-DeepSeek receives the display name, the society’s local calendar, agent configuration, applicable active notes, current question and up to five previous exchanges between that resident and this agent in this room. The app does not request the resident’s time zone or send account phone numbers, login data or ordinary chat as context. Avoid private information in questions and display names.
+DeepSeek receives the display name, the society’s local calendar, agent configuration, applicable active notes, current question and up to five previous exchanges between that resident and this agent in this room.
+
+When someone mentions an agent, the server also checks the preceding 10 group messages. It includes up to 240 characters per eligible message with a display name. Ordinary discussion, other residents’ questions for this agent and public human-reviewed responses can supply context. Automated replies, other agents’ threads, DMs, private drafts and other rooms are excluded from this shared window. The server masks common mobile numbers, emails and URLs in shared excerpts. This is a partial filter. Keep sensitive details out of group chat.
+
+Try reporting “The lift in Tower B has stopped working” as Rahul. As Priya, ask “@Maintenance Has this been resolved?” The agent should identify the Tower B lift in the private review summary and ask the manager to verify the status. Public chat cannot serve as a verified source for an answer.
 
 The server checks tool output, cited keys, numeric claims and common restricted requests. These checks cannot verify every generated statement. Failed requests produce a generic message. Tests use isolated data and simulated provider responses.
 
@@ -129,7 +133,7 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
-- `npm run eval` runs [17 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 34 paid requests. The same model can miss its own mistakes.
+- `npm run eval` runs [19 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 38 paid requests. The same model can miss its own mistakes.
 - The eval output separates agent and judge token counts and estimates USD costs for completed calls. Input includes cache hits. Estimates use [DeepSeek Flash rates](https://api-docs.deepseek.com/quick_start/pricing) at request start, with weekday peak hours in UTC. Chinese public holidays and account discounts are excluded from the calculation.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.

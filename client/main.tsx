@@ -614,6 +614,11 @@ function Chat({
         </div>
       </div>
       <footer>
+        {!!agents.length && !detail && (
+          <div class="groupHint">
+            Mentioned agents can read recent group messages.
+          </div>
+        )}
         {closedDetail && (
           <div role="alert">
             This request has closed. Your draft is now a regular chat message.

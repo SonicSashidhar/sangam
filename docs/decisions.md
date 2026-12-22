@@ -127,3 +127,9 @@ The v0.9 demo uses exact phone lookup for registered accounts. This discloses re
 Direct chats reuse room history, paging and live delivery. A unique ordered pair of account IDs identifies one conversation in both directions. Both participants are members. The server disallows group actions in these chats and no agents are present. Exact mobile lookup also lets signed-in users determine whether a number is registered. Demo OTPs and plaintext local storage are only suitable for test data.
 
 An owner can invite a DM participant or supply a phone number before registration. A random token identifies an invitation for that group, owner and number. The app keeps the token in the URL fragment during login. The server verifies ownership and the recipient account before disclosing the group name and again on acceptance. Accepting consumes outstanding links for that number in the group. Stepping down invalidates that owner's links. Revocation leaves existing members in place.
+
+## ADR 011 — Shared group context
+
+Use the 10 messages immediately before the trigger and at most 240 characters per excerpt. This limits extra input tokens without adding a summarization call. Keep the resident’s five personal exchanges separate. Exclude other agents’ threads, automatic replies and personal exchanges already covered by that history. Public human decisions can help identify the subject of a follow-up.
+
+Send group snippets as untrusted data alongside the current user question. Validate decisions against the question alone so an earlier booking request cannot trigger an unrelated approval. Only active notes and FAQ keys can ground a factual answer. A resident’s report of a repair can identify a lift, but the maintenance manager must verify the status.

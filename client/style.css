@@ -698,6 +698,11 @@ nav .ask ~ button:last-child {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.groupHint {
+  font: 12px/1.4 system-ui;
+  color: #48675a;
+  margin: 0 0 5px;
+}
 .directInvite {
   position: relative;
   flex-shrink: 0;

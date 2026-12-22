@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.10.1 — Shared group context
+
+- Agents can interpret follow-up questions using recent public discussion in the current room. The composer explains this to participants.
+- Added live evaluations for a cross-resident lift status question and a misleading instruction about gym hours.
+
 ## v0.10 — Direct messages and owner invitations
 
 - Start or reopen a two-person conversation by registered mobile number. Group settings and agent calls are disabled in DMs.

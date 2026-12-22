@@ -251,13 +251,10 @@ export function createApp(
     if (!question)
       result = {
         action: "ANSWER",
-        reason: "HELP",
-        reply:
-          target.id === "maintenance"
-            ? "Ask me about the repair desk, lift faults or leaks."
-            : target.id !== "society"
-              ? `What would you like to ask ${target.name}?`
-              : "Ask me about the gym, clubhouse or visitor parking.",
+        reason: "CONVERSATIONAL",
+        reply: `What would you like to ask ${target.name}?`,
+        input: 0,
+        output: 0,
       };
     else if (ask && active.size < 4 && !active.has(slot)) {
       active.add(slot);

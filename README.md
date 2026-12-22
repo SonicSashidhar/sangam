@@ -1,4 +1,4 @@
-# Sangam · v0.11.4
+# Sangam · v0.12.0
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -84,9 +84,10 @@ The two agents share the group and model. They have separate FAQs, rules, owner 
 
 The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model calls a single decision tool. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
 
-- **ANSWER** generates a short English response using cited FAQ entries and active notes. Try “@Society Can I use the gym at 7 AM?” or “@Society When do the gym and pool open?”
-- **ESCALATE** records a pending request, private summary and draft for approval requests or missing information. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” The secretary receives a private in-app notification.
-- **REFUSE** returns a safe response for prohibited advice or an unrelated question.
+- **ANSWER / CONVERSATIONAL** handles greetings, thanks and introductions without citations. Try “Hi @Society”. A bare handle asks what you want to know without spending tokens.
+- **ANSWER / GROUNDED** answers a factual question in English using cited FAQ entries and active notes. Try “@Society Can I use the gym at 7 AM?” or “@Society When do the gym and pool open?”
+- **ESCALATE** sends a public holding reply and saves a private summary and draft. Actions and exceptions use `APPROVAL_REQUIRED`. Unanswered questions within the agent’s scope use `MISSING_KNOWLEDGE`. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” The secretary receives a private in-app notification.
+- **REFUSE** declines prohibited advice (`UNSAFE_ADVICE`) or unrelated requests (`OFF_TOPIC`).
 
 DeepSeek receives the display name, the society’s local calendar, agent configuration, applicable active notes, current question and up to five previous exchanges between that resident and this agent in this group.
 
@@ -94,7 +95,7 @@ When someone mentions an agent, the server also checks the preceding 10 group me
 
 Try reporting “The lift in Tower B has stopped working” as Rahul. As Priya, ask “@Maintenance Has this been resolved?” The agent should identify the Tower B lift in the private review summary and ask the manager to verify the status. Public chat cannot serve as a verified source for an answer.
 
-The server checks tool output, cited keys, numeric claims and common restricted requests. These checks cannot verify every generated statement. Failed requests produce a generic message. Tests use isolated data and simulated provider responses.
+DeepSeek classifies intent in one call. A question about a documented booking fee can be answered, while “Put my name down” needs review. The server checks valid action and reason pairs, field lengths, active citation keys and common safety or privacy violations. It does not compare numbers or use booking keywords to infer intent. A valid citation does not prove a claim. Contradictory generated answers can still pass. Failed requests produce a generic message. Tests use isolated data and simulated provider responses.
 
 To inspect decisions locally, run this query against the demo database. Private drafts stay out of the public chat API.
 
@@ -162,7 +163,7 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
-- `npm run eval` runs [24 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 48 paid requests. The same model can miss its own mistakes.
+- `npm run eval` runs [36 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. The suite reports exact action and reason matches, unnecessary escalations, incorrect refusals, grounded cases passing the judge and agent latency. A full passing run uses 72 paid requests. The judge runs only in evals. The same model can miss its own mistakes.
 - The eval output separates agent and judge token counts and estimates USD costs for completed calls. Input includes cache hits. Estimates use [DeepSeek Flash rates](https://api-docs.deepseek.com/quick_start/pricing) at request start, with weekday peak hours in UTC. Chinese public holidays and account discounts are excluded from the calculation.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.

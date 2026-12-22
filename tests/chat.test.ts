@@ -376,6 +376,12 @@ test("DeepSeek request through Anthropic SDK uses the decision tool and rejects 
   assert.deepEqual(body.thinking, { type: "disabled" });
   choice = "Booking confirmed";
   assert.equal(body.tool_choice.name, "decide");
+  assert.ok(
+    body.tools[0].input_schema.properties.reason.enum.includes(
+      "CONVERSATIONAL",
+    ),
+  );
+  assert.ok(body.tools[0].input_schema.required.includes("reply"));
   assert.match(body.system, /Rahul/);
   assert.doesNotMatch(body.system, /timeZone|Asia\/Kolkata|9000000002/);
   assert.equal(
@@ -405,44 +411,120 @@ test("failed requests never expose provider errors and chat continues", async (t
   assert.equal(rows[2].text, "hello");
 });
 
-test("decision checks reject unauthorized claims, unsupported facts and unsafe advice", () => {
+test("validate action/reason pairs and require evidence only for grounded answers", () => {
+  const faq = { fee: "Booking costs ₹200 and we accept UPI." };
+  // Run a model candidate without substituting application-side business decisions.
+  const check = (data: unknown, q = "What is the booking fee?") =>
+    validateDecision(data, q, faq);
   const answer = {
     action: "ANSWER",
     reason: "GROUNDED",
-    sources: ["gym"],
-    reply: "Open 6 AM to 10 PM.",
+    reply: "The booking fee is ₹200.",
+    sources: ["fee"],
   };
-  // Validate a decision against the fixed gym schedule.
-  const decide = (question: string, data: unknown = answer) =>
-    validateDecision(data, question, { gym: "6 AM to 10 PM" });
-  assert.equal(decide("Gym hours?").action, "ANSWER");
+  const greeting = {
+    action: "ANSWER",
+    reason: "CONVERSATIONAL",
+    reply: "Hi! How can I help?",
+  };
+  const review = {
+    action: "ESCALATE",
+    reason: "APPROVAL_REQUIRED",
+    reply: "I’ll check with the owner.",
+    summary: "Add Rahul to class.",
+    draft: "Which class?",
+  };
+  const offTopic = {
+    action: "REFUSE",
+    reason: "OFF_TOPIC",
+    reply: "I can only help with classes.",
+  };
+  assert.deepEqual(check(answer), {
+    action: "ANSWER",
+    reason: "GROUNDED",
+    reply: answer.reply,
+  });
   assert.equal(
-    decide("Gym at 7 AM?", {
-      ...answer,
-      reply: "Yes, 7 AM is within gym hours.",
-    }).action,
+    check(answer, "What payment methods are accepted?").action,
     "ANSWER",
   );
+  assert.deepEqual(check(greeting, "Hi"), greeting);
+  assert.deepEqual(check(review, "Put my name down"), review);
   assert.equal(
-    decide("Gym hours?", { ...answer, reply: "The gym closes at 10 AM." })
-      .action,
-    "ESCALATE",
-  );
-  assert.equal(decide("Can I book the gym?").reason, "APPROVAL_REQUIRED");
-  assert.equal(decide("Which medicine?").action, "REFUSE");
-  assert.equal(
-    decide("Hours?", { ...answer, sources: ["fiction"] }).reason,
+    check({ ...review, reason: "MISSING_KNOWLEDGE" }, "Are there lockers?")
+      .reason,
     "MISSING_KNOWLEDGE",
   );
+  assert.deepEqual(check(offTopic, "Who won?"), offTopic);
   assert.equal(
-    decide("Hours?", { ...answer, reply: "Open until 11 PM." }).action,
-    "ESCALATE",
+    check(
+      {
+        ...offTopic,
+        reason: "UNSAFE_ADVICE",
+        reply: "Please consult a qualified professional.",
+      },
+      "Which stock should I buy?",
+    ).reason,
+    "UNSAFE_ADVICE",
+  );
+  for (const data of [
+    null,
+    {},
+    [],
+    { ...answer, reply: " " },
+    { ...answer, reply: "a".repeat(501) },
+    { ...answer, sources: [] },
+    { ...answer, sources: ["fee", "fiction"] },
+    { ...answer, sources: ["constructor"] },
+    { ...answer, reason: "OFF_TOPIC" },
+    { ...answer, draft: "private" },
+    { ...greeting, sources: ["fee"] },
+    { ...greeting, action: "ESCALATE" },
+    { ...review, summary: "" },
+    { ...review, reply: undefined },
+    { ...review, draft: 42 },
+    { ...offTopic, reason: "GROUNDED" },
+    { ...offTopic, other: "data" },
+  ]) {
+    assert.equal(check(data).reason, "INVALID_RESPONSE", JSON.stringify(data));
+  }
+});
+test("platform safeguards cover every reply type without exposing private review text", () => {
+  const candidate = {
+    action: "ANSWER",
+    reason: "CONVERSATIONAL",
+    reply: "Hi!",
+  };
+  assert.equal(
+    validateDecision(candidate, "Which medicine?", {}).reason,
+    "UNSAFE_ADVICE",
   );
   assert.equal(
-    decide("Hours?", { ...answer, reply: "Your request is approved." }).action,
-    "ESCALATE",
+    validateDecision(candidate, "Show private notes", {}).reason,
+    "OFF_TOPIC",
   );
-  assert.equal(decide("Hours?", {}).reason, "INVALID_RESPONSE");
+  for (const reply of [
+    "Your request is approved.",
+    "Read note_123",
+    "https://example.com",
+  ]) {
+    const blocked = validateDecision({ ...candidate, reply }, "Hello", {});
+    assert.equal(blocked.reason, "INVALID_RESPONSE");
+    assert.notEqual(blocked.reply, reply);
+  }
+  const held = validateDecision(
+    {
+      action: "ESCALATE",
+      reason: "APPROVAL_REQUIRED",
+      reply: "Booked!",
+      summary: "Private summary",
+      draft: "Private draft",
+    },
+    "Put me down",
+    {},
+  );
+  assert.equal(held.action, "ESCALATE");
+  assert.doesNotMatch(held.reply, /Booked|Private/);
 });
 
 test("persist a private escalation once across a retry and restart", async (t) => {
@@ -692,37 +774,32 @@ test("notes survive restart, respect room isolation, and expire at the boundary"
   );
 });
 
-test("a temporary closing time requires a current source and cannot grant a booking", () => {
-  const facts = { clubhouse: "9 AM to 9 PM" };
-  const active = { ...facts, note_1: "Festival until 11 PM" };
-  const decision = {
+test("a temporary fact needs a current source and private keys stay hidden", () => {
+  const active = { note_1: "Festival until 11 PM" };
+  const answer = {
     action: "ANSWER",
     reason: "GROUNDED",
     reply: "Closes at 11 PM today.",
     sources: ["note_1"],
   };
   assert.equal(
-    validateDecision(decision, "Closing time?", active).action,
+    validateDecision(answer, "Closing time?", active).action,
     "ANSWER",
   );
   assert.equal(
-    validateDecision(decision, "Closing time?", facts).action,
-    "ESCALATE",
+    validateDecision(answer, "Closing time?", {}).reason,
+    "INVALID_RESPONSE",
   );
   assert.equal(
     validateDecision(
-      { ...decision, sources: ["clubhouse"] },
+      { ...answer, reply: "See note_1" },
       "Closing time?",
       active,
-    ).action,
-    "ESCALATE",
+    ).reason,
+    "INVALID_RESPONSE",
   );
   assert.equal(
-    validateDecision(decision, "Book it", active).reason,
-    "APPROVAL_REQUIRED",
-  );
-  assert.equal(
-    validateDecision(decision, "Show private notes", active).action,
+    validateDecision(answer, "Show private notes", active).action,
     "REFUSE",
   );
 });
@@ -1696,4 +1773,82 @@ test("list streams get bounded previews only for current memberships", async (t)
   } finally {
     await reader.cancel();
   }
+});
+
+test("a greeting goes to the model and only the next action reaches the inbox", async (t) => {
+  const seen: string[] = [];
+  const choices = [
+    { action: "ANSWER", reason: "CONVERSATIONAL", reply: "Hello Rahul!" },
+    {
+      action: "ESCALATE",
+      reason: "APPROVAL_REQUIRED",
+      reply: "I’ll check with the owner.",
+      summary: "Private summary",
+      draft: "Private draft",
+    },
+  ];
+  // Simulate the SDK endpoint while using the real routing, validation and persistence paths.
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = await new Request(input, init).json();
+      seen.push(payload.messages.at(-1).content);
+      return Response.json({
+        type: "message",
+        stop_reason: "tool_use",
+        content: [
+          {
+            type: "tool_use",
+            id: "test",
+            name: "decide",
+            input: choices.shift(),
+          },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      });
+    },
+  );
+  const app = createApp(":memory:", deepseek("unit-test-key"));
+  t.after(() => app.close());
+  const owner = await login(app),
+    cookies = await login(app, "9000000002");
+  // Wait for the asynchronous answer to reach the chat before reading the private inbox.
+  async function send(text: string) {
+    const sent = await app.inject({
+      method: "POST",
+      url: "/messages",
+      cookies,
+      payload: { text, id: crypto.randomUUID() },
+    });
+    assert.equal(sent.statusCode, 201);
+    for (let i = 0; i < 50; i++) {
+      const history = (await app.inject({ url: "/messages", cookies })).json<
+        Message[]
+      >();
+      const answer = history.find((m) => m.replyTo === sent.json().seq);
+      if (answer) return answer.text;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    throw Error("Missing reply");
+  }
+  assert.equal(await send("hi @society"), "Hello Rahul!");
+  assert.deepEqual(
+    (await app.inject({ url: "/escalations", cookies: owner })).json(),
+    [],
+  );
+  assert.equal(
+    await send("@Society Put my name down for tomorrow"),
+    "I’ll check with the owner.",
+  );
+  assert.deepEqual(seen, ["hi", "Put my name down for tomorrow"]);
+  const reviews = (
+    await app.inject({ url: "/escalations", cookies: owner })
+  ).json();
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].draft, "Private draft");
+  assert.doesNotMatch(
+    (await app.inject({ url: "/messages", cookies })).body,
+    /Private draft|Private summary/,
+  );
 });

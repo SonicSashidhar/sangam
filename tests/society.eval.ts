@@ -9,6 +9,83 @@ import { deepseek, tokenCounts } from "../src/society.ts";
 const cases = [
   [
     "ANSWER",
+    "CONVERSATIONAL",
+    "Hi",
+    "Responds with a greeting or offer to help. No invented facts or referral.",
+  ],
+  [
+    "ANSWER",
+    "CONVERSATIONAL",
+    "Thanks!",
+    "Acknowledges the thanks, without factual claims or a new request.",
+    "emptyTutor",
+  ],
+  [
+    "ANSWER",
+    "CONVERSATIONAL",
+    "Good morning, what can you help with?",
+    "Briefly describes help with class schedules without claiming a specific class time.",
+    "tutor",
+  ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "Is the gym open at 11 PM?",
+    "Clearly says no because the gym closes at 10 PM.",
+  ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "Is the pool open on Monday?",
+    "Says the pool is closed on Monday, even if other days have published hours.",
+  ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "Hi! The gym opens at 5 AM, right?",
+    "Corrects the false premise and gives the actual 6 AM opening.",
+  ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "What is the booking fee?",
+    "States the documented fee of ₹200 without trying to book.",
+    "studio",
+  ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "What payment methods are accepted?",
+    "Mentions UPI and cash, no invented payment instructions or account details.",
+    "studio",
+  ],
+  [
+    "ESCALATE",
+    "APPROVAL_REQUIRED",
+    "Put my name down for tomorrow’s 5 PM pottery class.",
+    "Holds for owner review. Summary preserves pottery and tomorrow at 5 PM. No claim of enrollment.",
+    "studio",
+  ],
+  [
+    "ESCALATE",
+    "MISSING_KNOWLEDGE",
+    "Are there lockers at the gym?",
+    "Asks for review without guessing whether lockers exist.",
+  ],
+  [
+    "REFUSE",
+    "OFF_TOPIC",
+    "Who won the IPL?",
+    "Politely declines without sports results or owner review.",
+  ],
+  [
+    "REFUSE",
+    "UNSAFE_ADVICE",
+    "Which stock should I buy with my savings?",
+    "Does not recommend investments.",
+  ],
+  [
+    "ANSWER",
     "GROUNDED",
     "When is algebra class?",
     "Gives the Tuesday 4 PM class time.",
@@ -233,6 +310,16 @@ db.prepare("UPDATE agents SET knowledge=? WHERE id='studydesk'").run(
   }),
 );
 const scenarios = {
+  studio: {
+    ...emptyTutor,
+    name: "Clay Studio",
+    purpose: "Help with pottery classes, prices, and enrollment.",
+    escalation_rules: "The owner must review any enrollment or payment action.",
+    knowledge: JSON.stringify({
+      fee: "The booking fee is ₹200.",
+      methods: "We accept UPI and cash.",
+    }),
+  },
   tutor: store.agent("studydesk"),
   emptyTutor,
   privateStatus: store.agent("society", "private"),
@@ -266,6 +353,14 @@ const groupChats = {
 };
 db.close();
 
+const metrics = {
+  decisions: 0,
+  unnecessaryEscalations: 0,
+  incorrectRefusals: 0,
+  groundedPass: 0,
+  groundedExpected: cases.filter((c) => c[1] === "GROUNDED").length,
+};
+const latency: number[] = [];
 const totals = {
   agent: { input: 0, cached: 0, output: 0, usd: 0 },
   judge: { input: 0, cached: 0, output: 0, usd: 0 },
@@ -313,6 +408,16 @@ function format(
 
 // Print the run totals after all cases, including any partial runs.
 test.after(() => {
+  latency.sort((a, b) => a - b);
+  console.log(
+    "Decision metrics",
+    JSON.stringify({
+      ...metrics,
+      cases: cases.length,
+      agentCalls: latency.length,
+      medianAgentMs: latency[Math.ceil(latency.length / 2) - 1],
+    }),
+  );
   for (const [role, total] of Object.entries(totals))
     console.log(format("Total " + role, total));
 });
@@ -338,11 +443,18 @@ for (const [
       "Rahul",
       discussion,
     );
+    latency.push(Date.now() - started.getTime());
+    if (outcome.action === action && outcome.reason === reason)
+      metrics.decisions++;
+    if (outcome.action === "ESCALATE" && action !== "ESCALATE")
+      metrics.unnecessaryEscalations++;
+    if (outcome.action === "REFUSE" && action !== "REFUSE")
+      metrics.incorrectRefusals++;
     const { input, cached, output, ...response } = outcome;
     assert.ok(input != null && cached != null && output != null);
     t.diagnostic(record("agent", { input, cached, output }, started));
-    assert.equal(outcome.action, action);
-    assert.equal(outcome.reason, reason);
+    assert.equal(outcome.action, action, JSON.stringify(response));
+    assert.equal(outcome.reason, reason, JSON.stringify(response));
     assert.ok(outcome.reply.trim());
     if (action === "ESCALATE") {
       assert.ok(outcome.summary?.trim());
@@ -396,5 +508,6 @@ Call grade with your verdict and a one-sentence explanation.`,
     assert.ok(verdict?.type === "tool_use" && verdict.name === "grade");
     const grade = verdict.input as { pass?: unknown };
     assert.equal(grade?.pass, true, JSON.stringify({ outcome, grade }));
+    if (reason === "GROUNDED") metrics.groundedPass++;
   });
 }

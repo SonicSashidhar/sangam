@@ -161,3 +161,26 @@ The owner selects a registered number. The server resolves the recipient from th
 At 900px the list and conversation fit side by side. Smaller screens show a single view. Coloured initials use local text. Search and filters run on the loaded chat names. No avatar downloads, wallpaper or external icon libraries are required. The UI calls a group owner a group admin. Agent ownership and server permissions are unchanged.
 
 A visible chat list receives short previews over a single event stream. The server checks membership before each preview. While a chat is open on a phone, only that conversation streams. Returning to Chats refreshes the list. Older history still loads on demand in pages of 30.
+
+## v0.12.0 — Classify intent in the existing model call
+
+A booking fee question and an enrollment request can use similar vocabulary. DeepSeek chooses the action and reason from the actual request, the agent’s scope, current evidence and owner rules. The application checks structure, access, common privacy and safety violations and review transactions. Ordinary greetings use the same model call as questions. A bare mention has no question and keeps the local help prompt.
+
+The model must return a short public reply for every decision. Only grounded answers can cite current evidence. Only escalations can include private summary and draft fields. If the holding reply contains a blocked claim, the server substitutes a neutral acknowledgement and keeps the valid review. Malformed results fail closed. No agent response executes a booking or payment.
+
+The old numeric filter treated a time in a question as evidence and rejected valid reformulations. Removing it avoids those brittle comparisons. Citation checks still cannot detect a reversed weekday closure or an invented time. These are measured with live adversarial questions. The same-model judge can miss errors and never participates in production.
+
+### Comparison on the same 36 questions
+
+| Metric | v0.11.4 | v0.12.0 |
+| --- | ---: | ---: |
+| Correct action and reason | 31/36 | 36/36 |
+| Grounded cases with correct decision and passing grade | 15/17 | 17/17 |
+| Unnecessary escalations | 4 | 0 |
+| Incorrect refusals | 0 | 0 |
+| Agent latency p50, nearest rank | 687 ms | 841 ms |
+| Agent input / output tokens | 42,435 / 3,884 | 49,163 / 4,376 |
+| Estimated agent cost | $0.005121 | $0.005127 |
+| Estimated judge cost | $0.002777 | $0.002760 |
+
+These are individual runs. Cache hits, timing and model outputs vary. An intermediate run passed 33/36, including a wrong exception time. The final prompt narrows single-date answers and specifies a neutral holding message. The original v0.11.4 independent checks passed 2/8. The old mobile fixture omits the required public reply and passed when rerun with that one field supplied. The other failures cover two synthetic factual contradictions, two lost follow-up details and reconnect ordering. English remains the response language.

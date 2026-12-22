@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.12.0 — Agent decisions
+
+- Added conversational answers for greetings and thanks. DeepSeek distinguishes questions about fees or payment methods from requests to take action.
+- Validate all six decision pairs, including a public reply for every decision, citations for factual answers and private review fields for escalations.
+- Expanded live evals from 24 to 36 and added a regression test for [greeting escalation](https://github.com/SonicSashidhar/sangam/issues/1).
+
 ## v0.11.4 — Chats and groups
 
 - Added a searchable chat list with live previews, filters, initials and hover and selection highlights. Desktop keeps the list next to the conversation.

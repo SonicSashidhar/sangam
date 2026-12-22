@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { agents, type AgentId, type Note } from "../src/chat";
+import { agents, type AgentId, type Note, type Room } from "../src/chat";
 
 const date = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
@@ -10,9 +10,11 @@ const date = new Intl.DateTimeFormat("en-IN", {
 // Manage the current owner's private notes outside the shared chat stream.
 export function Notes({
   agent,
+  room,
   refresh,
 }: {
   agent: AgentId;
+  room: Room;
   refresh: () => void;
 }) {
   const [notes, set] = useState<Note[]>();
@@ -25,7 +27,10 @@ export function Notes({
     wait(true);
     fail("");
     try {
-      const response = await fetch(path, options);
+      const response = await fetch(
+        path + "?room=" + encodeURIComponent(room.id),
+        options,
+      );
       if (response.status === 401) {
         refresh();
         return;
@@ -82,6 +87,7 @@ export function Notes({
             form.reset();
         }}
       >
+        <small>{room.name}</small>
         <h2>Private notes · {agents.find((a) => a.id === agent)?.handle}</h2>
         <small>
           Only you see these notes. The agent can share facts in chat. Leave out
@@ -91,7 +97,7 @@ export function Notes({
           Applies to
           <select name="scope">
             <option value="agent">All conversations</option>
-            <option value="room">This room · Gulmohar Heights</option>
+            <option value="room">This room · {room.name}</option>
           </select>
         </label>
         <label>

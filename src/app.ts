@@ -1,9 +1,11 @@
 import { failure, type deepseek, type Outcome } from "./society.ts";
+import { registerRooms } from "./rooms.ts";
 import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
 import type { ServerResponse } from "node:http";
 import {
+  demoRoom,
   targets,
   mentionPattern,
   type agents,
@@ -14,6 +16,11 @@ import {
   type Resolution,
 } from "./chat.ts";
 
+declare module "fastify" {
+  interface FastifyRequest {
+    room: string;
+  }
+}
 import { openMessages } from "./messages.ts";
 // Build the chat server with its database, session checks and optional agent.
 export function createApp(
@@ -34,12 +41,12 @@ export function createApp(
   });
   const streams = new Map<
     ServerResponse,
-    { session: string; expires: number; user: string }
+    { session: string; expires: number; user: string; room: string }
   >();
   // Send a room event to every connected session that has not expired.
-  function broadcast(frame: string) {
+  function broadcast(room: string, frame: string) {
     for (const [stream, meta] of streams) {
-      if (meta.expires > Date.now()) stream.write(frame);
+      if (meta.room === room && meta.expires > Date.now()) stream.write(frame);
     }
   }
   const sessionKey = registerAuth(
@@ -54,11 +61,36 @@ export function createApp(
         }
     },
     // Share the new display name without exposing the account phone number.
-    ({ id, name }) =>
-      broadcast(
-        "event: rename\ndata: " + JSON.stringify({ id, name }) + "\n\n",
-      ),
+    ({ id, name }) => {
+      for (const row of db
+        .prepare("SELECT room FROM memberships WHERE user=?")
+        .all(id))
+        broadcast(
+          String(row.room),
+          "event: rename\ndata: " + JSON.stringify({ id, name }) + "\n\n",
+        );
+    },
   );
+  // Revoke every live connection for a removed member before another message can be sent.
+  const rooms = registerRooms(app, db, (room) => {
+    for (const [stream, meta] of streams) {
+      if (meta.room !== room) continue;
+      if (!rooms.role(room, meta.user)) {
+        streams.delete(stream);
+        stream.end("event: removed\ndata: {}\n\n");
+      } else stream.write("event: room\ndata: {}\n\n");
+    }
+  });
+  app.decorateRequest("room", demoRoom);
+  // Older clients target the original demo room and must still be members.
+  app.addHook("preHandler", async (req, reply) => {
+    if (!/^\/(messages|events|notes)(?:\/|$)/.test(req.routeOptions.url ?? ""))
+      return;
+    const room = (req.query as { room?: string }).room ?? demoRoom;
+    if (typeof room !== "string" || !rooms.role(room, req.account!.id))
+      return reply.code(403).send();
+    req.room = room;
+  });
 
   // Count only pending requests owned by this agent owner.
   function inboxEvent(owner: string) {
@@ -75,15 +107,17 @@ export function createApp(
   // Keep note content out of chat, snapshots and public event streams.
   app.get("/notes", async (req, reply) => {
     const agentId = store.ownedBy(req.account!.id);
-    if (!agentId) return reply.code(403).send();
-    return store.notes(agentId);
+    if (!agentId || !rooms.hasAgent(req.room, agentId))
+      return reply.code(403).send();
+    return store.notes(agentId, req.room);
   });
   // Store a temporary fact with an optional exclusive expiry.
   app.post<{ Body: Pick<Note, "scope" | "text" | "expires"> }>(
     "/notes",
     async (req, reply) => {
       const agentId = store.ownedBy(req.account!.id);
-      if (!agentId) return reply.code(403).send();
+      if (!agentId || !rooms.hasAgent(req.room, agentId))
+        return reply.code(403).send();
       const body = req.body;
       if (
         !body ||
@@ -98,18 +132,25 @@ export function createApp(
             body.expires > 8640000000000000))
       )
         return reply.code(400).send();
-      store.addNote(agentId, body.scope, body.text.trim(), body.expires);
-      return reply.code(201).send(store.notes(agentId));
+      store.addNote(
+        agentId,
+        body.scope,
+        body.text.trim(),
+        body.expires,
+        req.room,
+      );
+      return reply.code(201).send(store.notes(agentId, req.room));
     },
   );
   // Return the updated list so the owner can see the remaining overrides.
   app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
     const agentId = store.ownedBy(req.account!.id);
-    if (!agentId) return reply.code(403).send();
+    if (!agentId || !rooms.hasAgent(req.room, agentId))
+      return reply.code(403).send();
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send();
-    if (!store.deleteNote(agentId, id)) return reply.code(404).send();
-    return store.notes(agentId);
+    if (!store.deleteNote(agentId, id, req.room)) return reply.code(404).send();
+    return store.notes(agentId, req.room);
   });
   // List pending and resolved reviews for the signed-in owner.
   app.get("/escalations", async (req, reply) => {
@@ -139,7 +180,7 @@ export function createApp(
         return reply.code(400).send();
       const saved = store.resolve(Number(req.params.id), owner, body);
       if (typeof saved === "number") return reply.code(saved).send();
-      broadcast(frame(saved));
+      broadcast(saved.room, frame(saved));
       notifyOwner(saved.replyTo!);
       return saved;
     },
@@ -149,7 +190,7 @@ export function createApp(
   async function respond(m: Message, target: (typeof agents)[number]) {
     let result: Outcome = failure("NO_KEY");
     const question = m.text.replace(mentionPattern(target.handle), " ").trim();
-    const slot = m.sender + ":" + target.id;
+    const slot = m.room + ":" + m.sender + ":" + target.id;
     if (!question)
       result = {
         action: "ANSWER",
@@ -162,7 +203,7 @@ export function createApp(
     else if (ask && active.size < 4 && !active.has(slot)) {
       active.add(slot);
       try {
-        const agent = store.agent(target.id);
+        const agent = store.agent(target.id, m.room);
         result = await ask(
           [...store.context(m, target.id), { role: "user", content: question }],
           agent,
@@ -172,7 +213,7 @@ export function createApp(
         if (
           !closed &&
           store
-            .notes(target.id)
+            .notes(target.id, m.room)
             .map((n) => n.id)
             .join() !== agent.notes.map((n) => n.id).join()
         )
@@ -194,18 +235,26 @@ export function createApp(
       };
     if (closed) return;
     const saved = store.answer(m, target.id, result);
-    if (saved) broadcast(frame(saved));
+    if (saved) broadcast(saved.room, frame(saved));
     if (saved?.waiting) notifyOwner(m.seq);
   }
   const epoch = crypto.randomUUID();
   // Encode the server epoch and message sequence in a resumable SSE frame.
   const frame = (m: Message) =>
-    "id: " + epoch + ":" + m.seq + "\ndata: " + JSON.stringify(m) + "\n\n";
+    "id: " +
+    epoch +
+    "." +
+    m.room +
+    ":" +
+    m.seq +
+    "\ndata: " +
+    JSON.stringify(m) +
+    "\n\n";
 
   // Return one page of room history before the optional cursor.
   app.get<{ Querystring: { before?: string } }>(
     "/messages",
-    async ({ query }, reply) => {
+    async ({ query, room }, reply) => {
       reply.header("Cache-Control", "no-store");
       const before = Number(query.before);
       if (
@@ -213,7 +262,7 @@ export function createApp(
         (!Number.isSafeInteger(before) || before < 1)
       )
         return reply.code(400).send({ error: "Invalid cursor" });
-      return store.page(query.before === undefined ? undefined : before);
+      return store.page(room, query.before === undefined ? undefined : before);
     },
   );
 
@@ -244,12 +293,18 @@ export function createApp(
         },
       },
     },
-    async ({ body, account }, reply) => {
-      const addressed = body.detailFor ? [] : targets(body.text);
+    async ({ body, account, room }, reply) => {
+      const addressed = body.detailFor
+        ? []
+        : targets(body.text).filter((a) => rooms.hasAgent(room, a.id));
       if (addressed.length > 1)
         return reply.code(400).send({ error: "Mention one agent at a time." });
       const target = addressed[0];
-      const result = store.save({ ...body, sender: account!.id }, target?.id);
+      const result = store.save(
+        room,
+        { ...body, sender: account!.id },
+        target?.id,
+      );
       if (!result)
         return reply.code(409).send({ error: "Request no longer open" });
       const { message, created } = result;
@@ -258,7 +313,7 @@ export function createApp(
           message.replyTo === (body.detailFor ?? null)
           ? message
           : reply.code(409).send({ error: "Message ID reused" });
-      broadcast(frame(message));
+      broadcast(room, frame(message));
       reply.code(201).send(message);
       if (body.detailFor) notifyOwner(body.detailFor);
       else if (target)
@@ -271,6 +326,7 @@ export function createApp(
 
   // Resume the event stream or send a fresh snapshot for an invalid cursor.
   app.get("/events", (request, reply) => {
+    const room = request.room;
     reply.hijack();
     const stream = reply.raw;
     stream.writeHead(200, {
@@ -282,13 +338,13 @@ export function createApp(
       ":",
     );
     // Snapshot and subscription share a synchronous turn so initial messages cannot fall in a gap.
-    const latest = store.latest();
+    const latest = store.latest(room);
     const missed =
-      session === epoch &&
+      session === epoch + "." + room &&
       Number.isSafeInteger(+seq) &&
       +seq >= 0 &&
       +seq <= latest
-        ? store.after(+seq)
+        ? store.after(room, +seq)
         : null;
     // Bound reconnect traffic. Older messages remain available through pagination.
     if (missed && missed.length <= 30) {
@@ -298,16 +354,18 @@ export function createApp(
       stream.write(
         "event: snapshot\nid: " +
           epoch +
+          "." +
+          room +
           ":" +
           latest +
           "\ndata: " +
-          JSON.stringify(store.page()) +
+          JSON.stringify(store.page(room)) +
           "\n\n",
       );
     }
     const expires = request.account!.expires;
     const user = request.account!.id;
-    streams.set(stream, { session: sessionKey(request), expires, user });
+    streams.set(stream, { session: sessionKey(request), expires, user, room });
     if (store.ownedBy(user)) stream.write(inboxEvent(user));
     const timer = setInterval(
       () =>

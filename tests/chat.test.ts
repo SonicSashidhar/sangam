@@ -893,3 +893,140 @@ test("an existing resident keeps their account when the maintenance owner is see
     "9000000005",
   );
 });
+
+test("room owners control only their own agents and the final owner stays", async (t) => {
+  const app = createApp();
+  t.after(() => app.close());
+  const rahul = await login(app, "9000000002"),
+    priya = await login(app),
+    arjun = await login(app, "9000000004");
+  assert.equal((await app.inject("/rooms")).statusCode, 401);
+  const { id } = (
+    await app.inject({
+      url: "/rooms",
+      method: "POST",
+      cookies: rahul,
+      payload: { name: "Test owners" },
+    })
+  ).json();
+  const url = "/rooms/" + id;
+  // Verify each transition through the same endpoint used by the mobile app.
+  async function act(
+    cookies: typeof rahul,
+    action: string,
+    value?: string,
+    expected = 200,
+  ) {
+    const res = await app.inject({
+      method: "POST",
+      url,
+      cookies,
+      payload: { action, value },
+    });
+    assert.equal(res.statusCode, expected, action + " " + res.body);
+  }
+  for (const path of [
+    url,
+    "/messages?room=" + id,
+    "/events?room=" + id,
+    "/notes?room=" + id,
+  ])
+    assert.equal(
+      (await app.inject({ url: path, cookies: priya })).statusCode,
+      403,
+    );
+  await act(rahul, "leave", undefined, 409);
+  await act(rahul, "stepDown", undefined, 409);
+  await act(rahul, "addAgent", "society", 403);
+  await act(rahul, "add", "9000000001");
+  await act(priya, "addAgent", "society", 403);
+  await act(priya, "rename", "New", 403);
+  await act(rahul, "promote", "demo-1");
+  await act(priya, "rename", "Committee");
+  await act(priya, "addAgent", "society");
+  await act(rahul, "remove", "demo-1", 403);
+  await act(rahul, "removeAgent", "society", 403);
+  await act(priya, "add", "9000000004");
+  await act(priya, "promote", "demo-maintenance");
+  await act(arjun, "addAgent", "maintenance");
+  const roster = (await app.inject({ url, cookies: rahul })).json();
+  assert.deepEqual(roster.agents.sort(), ["maintenance", "society"]);
+  assert.equal(
+    roster.members.filter((p: { role: string }) => p.role === "owner").length,
+    3,
+  );
+  assert.doesNotMatch(JSON.stringify(roster), /900000/);
+  await act(priya, "stepDown");
+  await act(rahul, "remove", "demo-1");
+  assert.equal((await app.inject({ url, cookies: priya })).statusCode, 403);
+  await act(arjun, "leave");
+  assert.deepEqual(
+    (await app.inject({ url, cookies: rahul })).json().agents,
+    [],
+  );
+  await act(rahul, "leave", undefined, 409);
+});
+
+test("a shared agent keeps history, notes and review delivery scoped by room", async (t) => {
+  const calls: { room: string; messages: string[]; notes: string[] }[] = [];
+  const app = createApp(":memory:", async (messages, agent) => {
+    calls.push({
+      room: agent.roomName,
+      messages: messages.map((m) => String(m.content)),
+      notes: agent.notes.map((n) => n.text),
+    });
+    return {
+      action: "ESCALATE",
+      reason: "APPROVAL_REQUIRED",
+      reply: "Reviewing",
+      summary: "Request",
+      draft: "Room answer",
+    };
+  });
+  t.after(() => app.close());
+  const cookies = await login(app);
+  // Send a room request from the agent owner.
+  const post = (url: string, payload: object) =>
+    app.inject({ url, method: "POST", cookies, payload });
+  const { id } = (await post("/rooms", { name: "Festival" })).json();
+  const room = "/rooms/" + id;
+  const path = "/messages?room=" + id;
+  const payload = { id: crypto.randomUUID(), text: "@Society request" };
+  await post(path, payload);
+  assert.equal(calls.length, 0);
+  await post(room, { action: "addAgent", value: "society" });
+  await post("/notes?room=" + id, {
+    scope: "room",
+    text: "Festival rule",
+    expires: null,
+  });
+  await post("/notes", { scope: "agent", text: "Global rule", expires: null });
+  await post("/messages", payload);
+  await post(path, { ...payload, id: crypto.randomUUID() });
+  assert.deepEqual(calls, [
+    { room: "Gulmohar Heights", messages: ["request"], notes: ["Global rule"] },
+    {
+      room: "Festival",
+      messages: ["request"],
+      notes: ["Festival rule", "Global rule"],
+    },
+  ]);
+  const reviews = (await app.inject({ url: "/escalations", cookies })).json();
+  assert.equal(reviews[0].roomName, "Festival");
+  assert.equal(
+    (await post(room, { action: "removeAgent", value: "society" })).statusCode,
+    409,
+  );
+  await post("/escalations/" + reviews[0].id + "/resolve", {
+    action: "APPROVE",
+  });
+  assert.match((await app.inject({ url: path, cookies })).body, /Room answer/);
+  assert.doesNotMatch(
+    (await app.inject({ url: "/messages", cookies })).body,
+    /Room answer/,
+  );
+  assert.equal(
+    (await post(room, { action: "removeAgent", value: "society" })).statusCode,
+    200,
+  );
+});

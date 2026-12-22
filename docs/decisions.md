@@ -111,3 +111,13 @@ A shared list of two handles drives the composer and server. The server resolves
 The original run identifies the agent even when a human sends the final response. History queries use that run, room and resident. Each request loads only that agent’s FAQ and active notes. Each owner gets their own count, notes and review access. Public chat is still shared. These demo accounts each own one agent. Supporting multiple agents per owner will require an explicit owner-side agent selector.
 
 Allow one in-flight request per resident and agent, with four total per server. A slow Maintenance request leaves Society available. Token totals remain on each run and can be grouped by agent_id.
+
+## ADR 009 — Room membership and agent ownership
+
+A room starts with its creator as owner. Store the human role on each membership so multiple people can own a room. Keep agent participation in a separate room_agents table with a composite key. This avoids nullable participant references and permits one agent in several rooms. No ownership transfer or agent-sharing workflow is needed.
+
+A promotion grants room management powers. Agent ownership stays with the original account. Co-owners cannot remove or demote each other. The last owner must promote a successor before leaving or stepping down. Detach departing owners’ agents in the same transaction. Refuse detachment during a run or pending review to avoid abandoned requests.
+
+New members see the full conversation. Room access is checked on the server for each request. Removal ends open streams. Reconnect cursors include the room and server epoch. Each client subscribes to its open room only. The room list refreshes on navigation or manual refresh to avoid maintaining background streams. Reviews are owner-wide with the room name shown on each card. Their destination comes from the original message.
+
+The v0.9 demo uses exact phone lookup for registered accounts. This discloses registration status to room owners. Use test data. Invite links are planned for v0.10.

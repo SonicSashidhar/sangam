@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9 — Rooms and co-owners
+
+- Create, rename and switch rooms. Add registered members by mobile number and promote them to co-owners.
+- Owners manage their own agents. Stepping down or leaving removes those agents from that room. At least one owner must remain.
+- Scope chat, reconnects, mentions, notes and conversation history by room. Label reviews by room and publish decisions in the original thread.
+- Preserve Gulmohar Heights and all existing messages. New accounts start with an empty room list.
+
 ## v0.8 — Two agents in one room
 
 - Mention @Society for facilities or @Maintenance for repairs. Autocomplete works with tap, Tab and Enter. Choose one agent per message.

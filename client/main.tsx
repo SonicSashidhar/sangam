@@ -1,9 +1,12 @@
+import { RoomList, RoomSettings } from "./rooms";
 import { Inbox } from "./inbox";
 import { Account, useAccount } from "./account";
 import { render } from "preact";
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
 import {
-  agents,
+  agents as directory,
+  demoRoom,
+  type Room,
   targets,
   mentionPattern,
   type InboxSignal,
@@ -95,18 +98,106 @@ function App() {
       </main>
     );
   if (!user) return <Account done={set} />;
-  return <Chat key={user.id} me={user} change={set} refresh={refresh} />;
+  return <Workspace key={user.id} me={user} change={set} refresh={refresh} />;
+}
+type Session = {
+  me: User;
+  change: (user: User | null) => void;
+  refresh: () => void;
+};
+// Remember the selected room per account and replace the entire chat on a switch.
+function Workspace(props: Session) {
+  const { me, change } = props;
+  const storage = "room:" + me.id;
+  const [selected, select] = useState(
+    sessionStorage.getItem(storage) ?? demoRoom,
+  );
+  const [rooms, set] = useState<Room[]>();
+  const [version, bump] = useState(0);
+  const [failed, fail] = useState(false);
+  const [profile, show] = useState(false);
+  // Reload after changes, including those made by a different owner.
+  const reload = () => bump((v) => v + 1);
+  // Clear stale membership data before opening a different room.
+  function open(id: string) {
+    sessionStorage.setItem(storage, id);
+    select(id);
+    set(undefined);
+    reload();
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/rooms", { signal: controller.signal })
+      .then(async (res) => {
+        if (res.status === 401) {
+          change(null);
+          return;
+        }
+        if (!res.ok) throw Error();
+        const rows: Room[] = await res.json();
+        if (!controller.signal.aborted) {
+          set(rows);
+          fail(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail(true);
+      });
+    return () => controller.abort();
+  }, [version]);
+  if (failed)
+    return (
+      <main class="account">
+        <button onClick={reload}>Retry loading rooms</button>
+      </main>
+    );
+  if (!rooms) return <main class="account">Opening rooms…</main>;
+  const room = rooms.find((r) => r.id === selected);
+  if (!room) {
+    if (profile)
+      return (
+        <Account
+          user={me}
+          back={() => show(false)}
+          done={(u) => {
+            show(false);
+            change(u);
+          }}
+        />
+      );
+    return (
+      <RoomList
+        rooms={rooms}
+        me={me}
+        open={open}
+        refresh={reload}
+        profile={() => show(true)}
+      />
+    );
+  }
+  return (
+    <Chat
+      {...props}
+      key={room.id}
+      room={room}
+      reload={reload}
+      home={() => open("")}
+    />
+  );
 }
 // Keep the room history, draft and live connection together for one resident.
 function Chat({
   me,
   change,
   refresh,
-}: {
-  me: User;
-  change: (user: User | null) => void;
-  refresh: () => void;
-}) {
+  room,
+  reload,
+  home,
+}: Session & { room: Room; reload: () => void; home: () => void }) {
+  const agents = directory.filter((a) => room.agents.includes(a.id));
+  const suffix =
+    room.id === demoRoom ? "" : "?room=" + encodeURIComponent(room.id);
+  const [settings, manage] = useState(false);
   const [signal, signalInbox] = useState<InboxSignal>();
   const [inbox, openInbox] = useState(false);
   const [closedDetail, markClosed] = useState(false);
@@ -124,14 +215,25 @@ function Chat({
   const input = useRef<HTMLTextAreaElement>(null);
   // Subscribe to room events for the lifetime of this chat.
   useEffect(() => {
-    const stream = new EventSource("/events");
+    const stream = new EventSource("/events" + suffix);
+    stream.addEventListener("room", reload);
+    stream.addEventListener("removed", () => {
+      stream.close();
+      home();
+    });
     stream.addEventListener("inbox", (e) => signalInbox(JSON.parse(e.data)));
     // Mark the room connected when the event stream opens.
-    stream.onopen = () => status("Connected");
+    stream.onopen = () => {
+      status("Connected");
+      reload();
+    };
     // Recheck the session if the browser stops reconnecting.
     stream.onerror = () => {
       status("Reconnecting");
-      if (stream.readyState === EventSource.CLOSED) refresh();
+      if (stream.readyState === EventSource.CLOSED) {
+        refresh();
+        reload();
+      }
     };
     // Clear the chat when another tab signs out of this session.
     stream.addEventListener("logout", () => {
@@ -175,11 +277,16 @@ function Chat({
       el.scrollTop += el.scrollHeight - anchor.current;
       anchor.current = 0;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
-  }, [messages, pending, inbox, profile]);
+  }, [messages, pending, inbox, profile, settings]);
   // Fetch the page preceding the oldest visible message.
   async function older() {
     try {
-      const res = await fetch("/messages?before=" + messages[0].seq);
+      const res = await fetch(
+        "/messages?room=" +
+          encodeURIComponent(room.id) +
+          "&before=" +
+          messages[0].seq,
+      );
       if (res.status === 401) {
         change(null);
         return;
@@ -194,7 +301,7 @@ function Chat({
     }
   }
   const partial = draft.match(/(?:^|\s)(@\w*)$/)?.[1];
-  const addressed = targets(draft);
+  const addressed = targets(draft).filter((a) => room.agents.includes(a.id));
   const multiple = !detail && addressed.length > 1;
   const suggestions =
     partial && !detail && !pending
@@ -238,7 +345,7 @@ function Chat({
     fail(false);
     follow.current = true;
     try {
-      const res = await fetch("/messages", {
+      const res = await fetch("/messages" + suffix, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(m),
@@ -268,9 +375,24 @@ function Chat({
       fail(true);
     }
   }
+  if (settings)
+    return (
+      <RoomSettings
+        room={room}
+        me={me}
+        back={() => manage(false)}
+        refresh={reload}
+        leave={home}
+      />
+    );
   if (inbox && signal)
     return (
-      <Inbox signal={signal} back={() => openInbox(false)} refresh={refresh} />
+      <Inbox
+        room={room}
+        signal={signal}
+        back={() => openInbox(false)}
+        refresh={refresh}
+      />
     );
   if (profile)
     return (
@@ -286,14 +408,21 @@ function Chat({
   return (
     <main>
       <header>
-        <div class="avatar">
-          <Society />
-        </div>
-        <div>
-          <h1>Gulmohar Heights</h1>
+        <button class="toRooms" aria-label="Rooms" onClick={home}>
+          ←
+        </button>
+        <div class="roomTitle">
+          <h1>
+            <button onClick={() => manage(true)} title="Room info">
+              {room.name}
+            </button>
+          </h1>
           <small>
             <i class={state === "Connected" ? "live" : ""} />
-            {state}
+            <span>{state}</span> ·{" "}
+            <button class="infoLink" onClick={() => manage(true)}>
+              Room info
+            </button>
           </small>
         </div>
         {signal && (
@@ -340,7 +469,15 @@ function Chat({
           <section>
             <Society />
             <h2>Welcome, {me.name}!</h2>
-            <p>Ask @Society about facilities or @Maintenance about repairs.</p>
+            <p>
+              {agents.length
+                ? "Chat with members or ask " +
+                  agents.map((a) => a.handle).join(" or ") +
+                  "."
+                : room.role === "owner"
+                  ? "Open Room info to add people and agents."
+                  : "Say hello to your room."}
+            </p>
             <button
               disabled={!!pending}
               onClick={() => {
@@ -457,7 +594,11 @@ function Chat({
             aria-label="Message"
             maxLength={limit}
             placeholder={
-              detail ? "Add details to this request" : "Message or @agent"
+              detail
+                ? "Add details to this request"
+                : agents.length
+                  ? "Message or @agent"
+                  : "Message"
             }
             value={draft}
             readOnly={!!pending}

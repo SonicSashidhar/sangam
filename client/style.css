@@ -589,3 +589,107 @@ nav .ask ~ button:last-child {
   white-space: nowrap;
   padding-inline: 6px;
 }
+
+.toRooms,
+.roomTitle button,
+.rooms header button {
+  color: white;
+}
+.toRooms {
+  font-size: 22px;
+  padding: 0;
+  width: 38px;
+  background: #ffffff19;
+  flex-shrink: 0;
+}
+.roomTitle,
+.rooms header div {
+  min-width: 0;
+  flex: 1;
+}
+.roomTitle h1 button,
+.rooms header small,
+.rooms header button,
+.roomRow span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.roomTitle h1 button {
+  font: inherit;
+  min-height: 0;
+  padding: 0;
+  text-align: left;
+  border-radius: 0;
+}
+.roomTitle .infoLink {
+  color: inherit;
+  min-height: 22px;
+  padding: 0;
+  font-size: 12px;
+  text-decoration: underline;
+}
+.rooms header button[aria-label="My profile"] {
+  font-size: 14px;
+  max-width: 60%;
+}
+.roomRow {
+  display: block;
+  text-align: left;
+  width: 100%;
+  white-space: normal;
+}
+.roomRow strong {
+  font-size: 17px;
+}
+.roomRow span {
+  font-weight: 400;
+  margin-top: 6px;
+}
+.rooms .review {
+  white-space: normal;
+}
+.rooms .review form {
+  align-items: end;
+  margin-bottom: 12px;
+}
+.rooms .review label {
+  flex: 1;
+  min-width: 0;
+  margin: 6px 0 0;
+}
+.rooms .review form button {
+  height: 44px;
+}
+.person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+}
+.person + .person {
+  border-top: 1px solid #e6ebe7;
+}
+.person div {
+  min-width: 0;
+  flex: 1;
+}
+.person button {
+  padding: 0 6px;
+  font-size: 13px;
+  background: #eef5f2;
+}
+.person .danger,
+.roomError {
+  color: #963521;
+}
+.roomError {
+  padding: 8px 14px;
+  background: #fff0d3;
+}
+.rooms h3 {
+  margin: 16px 0 8px;
+  font-size: 16px;
+}

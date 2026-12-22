@@ -3,8 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { AgentId } from "./chat.ts";
 import type { Message, Send, Resolution, Review, Note } from "./chat.ts";
 
-// Keep the original storage key so the renamed demo retains its history.
-const room = "sharma-general-store";
+import { demoRoom } from "./chat.ts";
 
 // Prepare room queries and mark interrupted agent runs as failed.
 export function openMessages(db: DatabaseSync) {
@@ -30,7 +29,7 @@ export function openMessages(db: DatabaseSync) {
       throw error;
     }
   }
-  const columns = `seq,coalesce(sender,agent) AS sender,agent,reply_to AS replyTo,id,text,time,
+  const columns = `seq,room,coalesce(sender,agent) AS sender,agent,reply_to AS replyTo,id,text,time,
  (SELECT name FROM users WHERE users.id=messages.reviewed_by) AS reviewer,
  EXISTS(SELECT 1 FROM escalations e JOIN audit_events v ON v.escalation_id=e.id WHERE e.resolution_id=messages.seq AND v.action='DECLINE') AS declined,
  (SELECT substr(q.text,1,140) FROM messages q WHERE q.seq=messages.reply_to) AS quote,
@@ -68,7 +67,7 @@ export function openMessages(db: DatabaseSync) {
     db.prepare(`SELECT 1 FROM escalations e JOIN agent_runs r ON e.run_id=r.id
     JOIN messages q ON q.seq=r.trigger_message_id WHERE e.status='OPEN' AND q.seq=? AND q.sender=? AND q.room=?`);
   // Only the current room and agent-wide notes can reach this invocation.
-  function notes(agent: AgentId) {
+  function notes(agent: AgentId, room = demoRoom) {
     return db
       .prepare(
         `SELECT id, CASE WHEN room IS NULL THEN 'agent' ELSE 'room' END AS scope,
@@ -86,13 +85,14 @@ export function openMessages(db: DatabaseSync) {
       scope: Note["scope"],
       text: string,
       expires: number | null,
+      room = demoRoom,
     ) {
       db.prepare(
         "INSERT INTO context_notes(agent,room,text,created,expires) VALUES(?,?,?,?,?)",
       ).run(agent, scope === "room" ? room : null, text, Date.now(), expires);
     },
     // Limit deletion to notes managed from this room.
-    deleteNote(agent: AgentId, id: number) {
+    deleteNote(agent: AgentId, id: number, room = demoRoom) {
       return db
         .prepare(
           "DELETE FROM context_notes WHERE id=? AND agent=? AND (room IS NULL OR room=?)",
@@ -126,13 +126,13 @@ export function openMessages(db: DatabaseSync) {
     inbox(owner: string) {
       return db
         .prepare(
-          `SELECT e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
+          `SELECT (SELECT name FROM rooms WHERE id=q.room) AS roomName,e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
       q.text AS question,r.reason,r.summary,r.suggested_reply AS draft, v.sent_text AS sent, v.action, admin.name AS actor,
       (SELECT json_group_array(d.text ORDER BY d.seq) FROM messages d WHERE d.reply_to=q.seq AND d.sender=q.sender AND d.reviewed_by IS NULL) AS details
       FROM escalations e JOIN agent_runs r ON r.id=e.run_id JOIN agents a ON a.id=r.agent_id
       JOIN messages q ON q.seq=r.trigger_message_id JOIN users u ON u.id=q.sender
       LEFT JOIN audit_events v ON v.escalation_id=e.id LEFT JOIN users admin ON admin.id=v.actor
-      WHERE a.owner=? ORDER BY e.id DESC`,
+      WHERE a.owner=? AND EXISTS (SELECT 1 FROM memberships WHERE user=a.owner AND room=q.room) ORDER BY e.id DESC`,
         )
         .all(owner)
         .map(
@@ -147,7 +147,7 @@ export function openMessages(db: DatabaseSync) {
           .prepare(
             `SELECT e.run_id,r.reason,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
           FROM escalations e JOIN agent_runs r ON e.run_id=r.id JOIN agents a ON a.id=r.agent_id
-          JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=?`,
+          JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=? AND EXISTS (SELECT 1 FROM memberships WHERE room=q.room AND user=a.owner AND role='owner') AND EXISTS (SELECT 1 FROM room_agents WHERE room=q.room AND agent=a.id)`,
           )
           .get(id, owner);
         if (!row) return 404;
@@ -197,6 +197,7 @@ export function openMessages(db: DatabaseSync) {
     },
     // Save a new human message and start its agent run in the same transaction.
     save(
+      room: string,
       { sender, id, text, detailFor }: Send & { sender: string },
       target?: AgentId,
     ) {
@@ -221,20 +222,20 @@ export function openMessages(db: DatabaseSync) {
       });
     },
     // Load the selected agent settings for the next decision.
-    agent(id: AgentId) {
+    agent(id: AgentId, room = demoRoom) {
       const settings = db
         .prepare(
-          "SELECT id,name,purpose,behaviour,knowledge,escalation_rules FROM agents WHERE id=?",
+          "SELECT id,name,purpose,behaviour,knowledge,escalation_rules,(SELECT name FROM rooms WHERE id=?) AS roomName FROM agents WHERE id=?",
         )
-        .get(id) as Omit<Agent, "notes">;
-      return { ...settings, notes: notes(id) };
+        .get(room, id) as Omit<Agent, "notes">;
+      return { ...settings, notes: notes(id, room) };
     },
     // Store the public reply and private run outcome atomically.
     answer(m: Message, agent: AgentId, result: Outcome) {
       return transaction(() => {
         const now = Date.now();
         const saved = answer.get(
-          room,
+          m.room,
           agent,
           m.seq,
           crypto.randomUUID(),
@@ -270,7 +271,7 @@ export function openMessages(db: DatabaseSync) {
     // Build chronological model context from this resident’s last five exchanges.
     context(m: Message, agent: AgentId) {
       return context
-        .all(agent, room, m.sender, m.seq)
+        .all(agent, m.room, m.sender, m.seq)
         .reverse()
         .flatMap((row) => [
           { role: "user" as const, content: String(row.question) },
@@ -278,15 +279,15 @@ export function openMessages(db: DatabaseSync) {
         ]);
     },
     // Return up to 30 messages in reading order before the cursor.
-    page(before = Number.MAX_SAFE_INTEGER) {
+    page(room: string, before = Number.MAX_SAFE_INTEGER) {
       return (page.all(room, before) as Message[]).reverse();
     },
     // Fetch missed messages plus one extra to detect a replay beyond 30.
-    after(seq: number) {
+    after(room: string, seq: number) {
       return replay.all(room, seq) as Message[];
     },
     // Read the latest room sequence for the stream cursor.
-    latest() {
+    latest(room: string) {
       return Number(last.get(room)!.seq);
     },
     // Release the SQLite connection when the server shuts down.

@@ -5,15 +5,18 @@ import {
   type InboxSignal,
   type Resolution,
   type Review,
+  type Room,
 } from "../src/chat";
 
 // Load private details only while the owner has the inbox open.
 export function Inbox({
   signal,
+  room,
   back,
   refresh,
 }: {
   signal: InboxSignal;
+  room: Room;
   back: () => void;
   refresh: () => void;
 }) {
@@ -54,11 +57,14 @@ export function Inbox({
         </button>
         <div>
           <h1>Admin Inbox</h1>
-          <small>Gulmohar Heights</small>
+          <small>Reviews across your rooms</small>
         </div>
       </header>
       <nav>
-        {["Pending", "Resolved", "Notes"].map((name) => (
+        {(room.agents.includes(signal.agent)
+          ? ["Pending", "Resolved", "Notes"]
+          : ["Pending", "Resolved"]
+        ).map((name) => (
           <button
             aria-pressed={name === view}
             onClick={() => {
@@ -70,8 +76,8 @@ export function Inbox({
           </button>
         ))}
       </nav>
-      {view === "Notes" ? (
-        <Notes agent={signal.agent} refresh={refresh} />
+      {view === "Notes" && room.agents.includes(signal.agent) ? (
+        <Notes room={room} agent={signal.agent} refresh={refresh} />
       ) : (
         <div class="reviews">
           {notice && <div role="status">{notice}</div>}
@@ -146,7 +152,7 @@ function Card({
       </div>
       <h2>{r.requester}</h2>
       <small>
-        {r.agent} ·{" "}
+        {r.roomName} · {r.agent} ·{" "}
         {new Date(r.created).toLocaleString("en-IN", {
           day: "numeric",
           month: "short",

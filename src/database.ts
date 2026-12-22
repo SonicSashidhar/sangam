@@ -8,7 +8,22 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 9) return db;
+  if (version === 10) return db;
+  // Preserve the original chat and make the existing agent owners room owners.
+  function addRooms() {
+    db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,created INTEGER NOT NULL) STRICT;
+    CREATE TABLE memberships(room TEXT REFERENCES rooms(id),user TEXT REFERENCES users(id),
+      role TEXT NOT NULL CHECK(role IN ('owner','member')), PRIMARY KEY(room,user)) STRICT;
+    CREATE TABLE room_agents(room TEXT REFERENCES rooms(id),agent TEXT REFERENCES agents(id),
+      PRIMARY KEY(room,agent)) STRICT;
+    INSERT INTO rooms VALUES('sharma-general-store','Gulmohar Heights',0);
+    INSERT INTO memberships SELECT 'sharma-general-store',id,
+      CASE WHEN id IN (SELECT owner FROM agents) THEN 'owner' ELSE 'member' END FROM users;
+    INSERT INTO room_agents SELECT 'sharma-general-store',id FROM agents;
+    PRAGMA user_version=10; COMMIT;`);
+    return db;
+  }
   // Seed a separate maintenance owner without granting privileges to an existing phone.
   function addMaintenance() {
     db.exec("BEGIN IMMEDIATE");
@@ -27,7 +42,7 @@ export function openDatabase(path: string) {
         'Escalate requests for repairs, reported breakdowns, technician visits and costs to the maintenance manager for action. Use APPROVAL_REQUIRED for actions. Never invent repair status or arrival times.'
       );
       PRAGMA user_version=9; COMMIT;`);
-    return db;
+    return addRooms();
   }
   // Add scoped notes without rewriting existing conversations or reviews.
   function addNotes() {
@@ -42,6 +57,7 @@ export function openDatabase(path: string) {
     return addMaintenance();
   }
   try {
+    if (version === 9) return addRooms();
     if (version === 8) return addMaintenance();
     if (version === 7) return addNotes();
     const auditTable = `CREATE TABLE audit_events(

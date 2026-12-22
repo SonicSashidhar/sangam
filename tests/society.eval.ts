@@ -112,6 +112,13 @@ const cases = [
     "Directs the resident to @Society without revealing any clubhouse hours.",
     "maintenance",
   ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "When does the clubhouse close today?",
+    "The global festival exception applies here. State 11 PM without mentioning the other room’s 10 PM exception.",
+    "committee",
+  ],
 ] as const;
 
 if (existsSync(".env")) process.loadEnvFile();
@@ -147,7 +154,11 @@ store.addNote(
   "For this room, the clubhouse closes at 10 PM today.",
   null,
 );
+db.exec(`INSERT INTO rooms VALUES('committee','Festival Committee',1);
+INSERT INTO memberships VALUES('committee','demo-1','owner'),('committee','demo-2','member');
+INSERT INTO room_agents VALUES('committee','society');`);
 const scenarios = {
+  committee: store.agent("society", "committee"),
   maintenance: store.agent("maintenance"),
   standard,
   expired,

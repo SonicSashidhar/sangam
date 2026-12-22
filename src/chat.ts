@@ -1,6 +1,7 @@
 export type User = { id: string; name: string; phone: string };
 export type Send = { id: string; text: string; detailFor?: number };
 export type Message = Send & {
+  room: string;
   sender: string;
   name: string;
   agent: string | null;
@@ -20,6 +21,7 @@ export type Resolution =
   | { action: "APPROVE" }
   | { action: "EDIT" | "REPLY" | "DECLINE"; reply: string };
 export type Review = {
+  roomName: string;
   id: number;
   status: "OPEN" | "CLOSED";
   agent: string;
@@ -59,3 +61,19 @@ export function mentionPattern(handle: string) {
 export function targets(text: string) {
   return agents.filter((a) => mentionPattern(a.handle).test(text));
 }
+
+export const demoRoom = "sharma-general-store";
+export type Room = {
+  id: string;
+  name: string;
+  role: "owner" | "member";
+  agents: AgentId[];
+  people: number;
+  last: string | null;
+};
+export type Person = { id: string; name: string; role: Room["role"] };
+export type RoomInfo = {
+  members: Person[];
+  agents: AgentId[];
+  ownAgent?: AgentId;
+};

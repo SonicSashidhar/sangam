@@ -307,6 +307,23 @@ test("create a private agent with a manual handle and add it to a group", async 
     await page.getByLabel("Purpose").fill("Class schedules");
     await page.getByText("Create agent").click();
     await expect(page.getByText("@StudyDesk")).toBeVisible();
+    await page.getByLabel("Configure @StudyDesk").click();
+    await page.getByLabel("Purpose").fill("Updated class schedules");
+    await page.getByLabel("Behaviour").fill("Be concise.");
+    await page.getByLabel("Escalation rules").fill("Review changes.");
+    await page.getByText("+ Add FAQ").click();
+    await page.getByLabel("Question 1").fill("When is algebra?");
+    await page.getByLabel("Answer 1").fill("Tuesday at 4 PM.");
+    await page.getByText("+ Add FAQ").click();
+    await page.getByText("Remove FAQ 2").click();
+    await page.screenshot({ path: "test-results/configure-agent.png" });
+    expect(
+      await page.evaluate(() => document.body.scrollWidth),
+    ).toBeLessThanOrEqual(360);
+    await page.getByText("Save changes").click();
+    await page.getByLabel("Configure @StudyDesk").click();
+    await expect(page.getByLabel("Answer 1")).toHaveValue("Tuesday at 4 PM.");
+    await page.getByLabel("Back to my agents").click();
     await page.getByLabel("Back to rooms").click();
     await page.getByText("Gulmohar Heights", { exact: true }).click();
     await page.getByText("Room info", { exact: true }).click();
@@ -317,7 +334,7 @@ test("create a private agent with a manual handle and add it to a group", async 
     await input.fill("Hello");
     await input.press("Enter");
     await expect(page.locator("article.agent")).toContainText(
-      "Class schedules",
+      "Updated class schedules",
     );
   } finally {
     await page.close();

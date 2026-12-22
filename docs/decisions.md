@@ -143,3 +143,9 @@ Use the existing conversation note scope for personal notes. Its room ID belongs
 ## v0.11.0 — Manual handles and ownership
 
 A case-insensitive SQLite unique index reserves each handle. The lowercase handle without @ doubles as the stable ID, preserving existing references. Owners choose when to add an agent to a group they own. Only public identities travel in group directories. Notes require an explicit agent when more than one belongs to the owner in that room.
+
+## v0.11.1 — Editable agent knowledge
+
+The owner editor loads one agent on demand. Each question maps to an answer in the existing knowledge JSON. This keeps the original FAQ labels valid and avoids another migration. Unique questions prevent silent overwrites. We reserve note IDs for context overrides and limit FAQs to 12 pairs per agent to bound prompt size.
+
+The server saves all settings together. Each model call reads the current agent and checks for changes before publishing. Review drafts keep the text the model proposed at the time. A rename changes the displayed name on existing conversations because messages reference the agent ID.

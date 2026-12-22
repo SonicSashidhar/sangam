@@ -1,10 +1,12 @@
-# Sangam · v0.11.0
+# Sangam · v0.11.1
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
 ## My agents
 
 Open Rooms → My agents → New agent. Choose a name, purpose and permanent handle (3–24 letters, digits or underscores, starting with a letter). Handles are unique across accounts, ignoring case. Anyone can create multiple agents. To publish one, open Room info in a group you own and select Add agent. Members can then mention it or start a private chat.
+
+Choose **Configure** under My agents to edit the name, purpose, behaviour, escalation rules and up to 12 FAQ pairs. Existing demo FAQs use short topic labels as questions. Try adding “When is algebra class?” with “Tuesday at 4 PM.” Save changes, then ask in the group or DM. The handle stays fixed. Active notes still take priority. New answers use saved settings. Pending drafts and previous message text stay intact.
 
 ## Run locally
 
@@ -146,7 +148,7 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
-- `npm run eval` runs [21 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 42 paid requests. The same model can miss its own mistakes.
+- `npm run eval` runs [24 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 48 paid requests. The same model can miss its own mistakes.
 - The eval output separates agent and judge token counts and estimates USD costs for completed calls. Input includes cache hits. Estimates use [DeepSeek Flash rates](https://api-docs.deepseek.com/quick_start/pricing) at request start, with weekday peak hours in UTC. Chinese public holidays and account discounts are excluded from the calculation.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.

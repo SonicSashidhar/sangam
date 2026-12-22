@@ -2,9 +2,9 @@ import { useState, useEffect } from "preact/hooks";
 import type { Room } from "../src/chat";
 
 // Surface the server's feedback on room and invitation actions.
-export async function submit(path: string, body: object) {
+export async function submit(path: string, body: object, method = "POST") {
   const res = await fetch(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });

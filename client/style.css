@@ -777,3 +777,12 @@ nav .ask ~ button:last-child {
   display: block;
   margin: 12px 0 6px;
 }
+
+.faq {
+  border-top: 1px solid #d5e4df;
+  margin: 16px 0;
+  padding-top: 4px;
+}
+.agentForm .reviewActions {
+  margin-top: 16px;
+}

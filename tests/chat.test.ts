@@ -1453,6 +1453,10 @@ test("manual handles are permanent, private until added, and route notes by owne
     text: "@studyDESK hours?",
   });
   assert.deepEqual(calls, ["studydesk"]);
+  await post("/messages", { id: crypto.randomUUID(), text: "@StudyDesk" });
+  const history = await app.inject({ url: "/messages", cookies: other });
+  assert.match(history.body, /What would you like to ask Study Desk/);
+  assert.doesNotMatch(history.body, /Class schedules/);
   const note = { scope: "room", text: "Test", expires: null };
   assert.equal((await post("/notes", note)).statusCode, 403);
   assert.equal(
@@ -1464,4 +1468,77 @@ test("manual handles are permanent, private until added, and route notes by owne
     (await app.inject({ url: "/notes?agent=society", cookies: owner })).json(),
     [],
   );
+});
+
+test("owner settings apply on the next question and preserve pending drafts", async (t) => {
+  const app = createApp(":memory:", async (_, agent) => ({
+    action: "ESCALATE",
+    reason: "MISSING_KNOWLEDGE",
+    draft: JSON.parse(agent.knowledge).gym,
+    summary: "Gym",
+    reply: "Checking.",
+  }));
+  t.after(() => app.close());
+  const owner = await login(app),
+    member = await login(app, "9000000002");
+  const url = "/agents/society";
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  assert.equal((await app.inject({ url, cookies: member })).statusCode, 404);
+  const { handle, ...config } = (
+    await app.inject({ url, cookies: owner })
+  ).json();
+  assert.equal(handle, "@Society");
+  // Read the stored suggestion for each question in newest-first order.
+  const drafts = async () =>
+    (await app.inject({ url: "/escalations", cookies: owner }))
+      .json()
+      .map((row: { draft: string }) => row.draft);
+  // Send a fresh question through the private route.
+  const { id } = (
+    await app.inject({
+      url: "/direct/agent",
+      method: "POST",
+      cookies: member,
+      payload: { agent: "society" },
+    })
+  ).json();
+  const ask = () =>
+    app.inject({
+      url: "/messages?room=" + id,
+      method: "POST",
+      cookies: member,
+      payload: { id: crypto.randomUUID(), text: "Gym?" },
+    });
+  await ask();
+  const [first] = await drafts();
+  assert.match(first, /6 AM/);
+  const faq = { question: "gym", answer: "Open from 8 AM." };
+  const update = { ...config, name: "Sports Desk", faqs: [faq] };
+  // Try configuration changes under both identities.
+  const save = (changes: object, cookies = owner) =>
+    app.inject({
+      url,
+      method: "PUT",
+      cookies,
+      payload: { ...update, ...changes },
+    });
+  assert.equal((await save({}, member)).statusCode, 404);
+  assert.equal((await save({ handle: "@Other" })).statusCode, 400);
+  assert.equal(
+    (await save({ faqs: [faq, { ...faq, question: " GYM " }] })).statusCode,
+    400,
+  );
+  assert.equal(
+    (await save({ faqs: [{ ...faq, question: "note_1" }] })).statusCode,
+    400,
+  );
+  assert.equal((await save({})).statusCode, 200);
+  await ask();
+  assert.deepEqual(await drafts(), [faq.answer, first]);
+  const rooms = (await app.inject({ url: "/rooms", cookies: member })).json();
+  assert.equal(
+    rooms.find((r: { id: string }) => r.id === id).name,
+    "Sports Desk",
+  );
+  assert.doesNotMatch(JSON.stringify(rooms), /Open from 8 AM/);
 });

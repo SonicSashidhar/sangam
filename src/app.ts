@@ -73,8 +73,7 @@ export function createApp(
     },
   );
   // Revoke every live connection for a removed member before another message can be sent.
-  registerAgents(app, db);
-  const rooms = registerRooms(app, db, (room) => {
+  function changed(room: string) {
     for (const [stream, meta] of streams) {
       if (meta.room !== room) continue;
       if (!rooms.role(room, meta.user)) {
@@ -82,7 +81,9 @@ export function createApp(
         stream.end("event: removed\ndata: {}\n\n");
       } else stream.write("event: room\ndata: {}\n\n");
     }
-  });
+  }
+  registerAgents(app, db, changed);
+  const rooms = registerRooms(app, db, changed);
   app.decorateRequest("room", demoRoom);
   // Older clients target the original demo room and must still be members.
   app.addHook("preHandler", async (req, reply) => {
@@ -217,7 +218,7 @@ export function createApp(
           target.id === "maintenance"
             ? "Ask me about the repair desk, lift faults or leaks."
             : target.id !== "society"
-              ? store.agent(target.id, m.room).purpose
+              ? `What would you like to ask ${target.name}?`
               : "Ask me about the gym, clubhouse or visitor parking.",
       };
     else if (ask && active.size < 4 && !active.has(slot)) {
@@ -230,13 +231,11 @@ export function createApp(
           m.name,
           store.discussion(m, target.id),
         );
-        // Discard a stale answer if notes expired or changed during the model call.
+        // Discard an answer if settings or active notes changed mid-request.
         if (
           !closed &&
-          store
-            .notes(target.id, m.room)
-            .map((n) => n.id)
-            .join() !== agent.notes.map((n) => n.id).join()
+          JSON.stringify(store.agent(target.id, m.room)) !==
+            JSON.stringify(agent)
         )
           result = {
             ...failure("CONTEXT_CHANGED"),

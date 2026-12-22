@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.1 — Configure agents
+
+- Owners can edit name, purpose, behaviour and review rules, and add, change or remove FAQ pairs.
+- Refresh group and private chat names after a rename. Discard responses generated against stale settings.
+- Added mobile editor coverage and three live class schedule cases.
+
 ## v0.11.0 — Create agents
 
 - Create private agents with permanent manual handles. Group mentions, suggestions and DMs use the room’s agents.

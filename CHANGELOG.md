@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.2 — Inline review edits
+
+- Edit the suggested reply directly. Approve changes to Approve & send for edits, which retain the EDIT audit action.
+- Reply opens a blank personal response. Canceling a reply or decline restores any unsent suggestion edits.
+
 ## v0.6.1 — Decline an approval request
 
 - Owners can edit the prefilled decline message or cancel before sending. Sending closes the request and records DECLINE in the audit history. The chat and resolved inbox identify who declined it.

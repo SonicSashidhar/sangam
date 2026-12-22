@@ -25,12 +25,7 @@ test("resident and owner see the full review loop at 360px", async ({
     await login(page, url);
     await login(resident, url, "9000000002");
     await expect(resident.getByText(/Inbox/)).toHaveCount(0);
-    for (const action of [
-      "Edit & send",
-      "Approve",
-      "Reply yourself",
-      "Decline",
-    ]) {
+    for (const action of ["Approve & send", "Approve", "Reply", "Decline"]) {
       await resident
         .getByRole("textbox")
         .fill("@Society Can I book the clubhouse for Saturday?");
@@ -39,7 +34,7 @@ test("resident and owner see the full review loop at 360px", async ({
       await page.getByRole("button", { name: /Inbox 1/ }).click();
       await expect(page.getByText(/Rahul would like/)).toBeVisible();
       await expect(resident.getByText(/Rahul would like/)).toHaveCount(0);
-      if (action === "Edit & send") {
+      if (action === "Approve & send") {
         await resident.getByText("Add details").click();
         await resident.getByRole("textbox").fill("From 5 to 8 PM");
         await resident.getByRole("button", { name: "Send" }).click();
@@ -49,8 +44,21 @@ test("resident and owner see the full review loop at 360px", async ({
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBe(360);
       }
-      await page.getByRole("button", { name: action, exact: true }).click();
       let text = "What time would you like to book?";
+      const suggestion = page.getByLabel("Suggested reply");
+      await expect(suggestion).toHaveValue(text);
+      await expect(page.locator(".reviewActions button")).toHaveCount(3);
+      if (action === "Approve & send") {
+        await suggestion.fill(" ");
+        await expect(page.getByRole("button", { name: action })).toBeDisabled();
+        text = "Saturday from 5 to 8 PM works.";
+        await suggestion.fill(text);
+        await page.getByRole("button", { name: "Reply", exact: true }).click();
+        await expect(page.getByRole("textbox")).toHaveValue("");
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await expect(suggestion).toHaveValue(text);
+      }
+      await page.getByRole("button", { name: action, exact: true }).click();
       if (action === "Decline") {
         const composer = page.getByRole("textbox");
         await expect(composer).toHaveValue(/can’t approve/);
@@ -61,16 +69,11 @@ test("resident and owner see the full review loop at 360px", async ({
         text = "Saturday is unavailable. Please choose another day.";
         await composer.fill(text);
         await page.getByRole("button", { name: "Decline & send" }).click();
-      } else if (action !== "Approve") {
-        const edit = action === "Edit & send";
-        await expect(page.getByRole("textbox")).toHaveValue(edit ? text : "");
-        text = edit
-          ? "Saturday from 5 to 8 PM works."
-          : "Please call me after lunch.";
+      } else if (action === "Reply") {
+        await expect(page.getByRole("textbox")).toHaveValue("");
+        text = "Please call me after lunch.";
         await page.getByRole("textbox").fill(text);
-        await page
-          .getByRole("button", { name: edit ? "Approve & send" : "Send reply" })
-          .click();
+        await page.getByRole("button", { name: "Send reply" }).click();
       }
       await expect(page.getByText("No pending requests.")).toBeVisible();
       await expect(resident.getByText(/Awaiting review/)).toHaveCount(0);
@@ -79,13 +82,17 @@ test("resident and owner see the full review loop at 360px", async ({
       await expect(last).toContainText(
         action === "Decline"
           ? "Declined by Priya"
-          : action === "Reply yourself"
+          : action === "Reply"
             ? "Human admin reply"
             : "Approved by Priya",
       );
       await expect(last.locator(".quote")).toContainText("clubhouse");
       await page.getByRole("button", { name: "Resolved" }).click();
       await expect(page.locator(".review").first()).toContainText(text);
+      if (action === "Approve & send")
+        await expect(page.locator(".review").first()).toContainText(
+          "Edited and approved by Priya",
+        );
       if (action === "Decline")
         await expect(page.locator(".review").first()).toContainText(
           "Declined by Priya",

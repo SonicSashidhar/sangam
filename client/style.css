@@ -539,7 +539,6 @@ em {
   color: #963521;
   border-color: #cf977e;
 }
-.reviewActions:has(> :nth-child(4)) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.reviewActions:has(> :nth-child(3)) button {
+  padding-inline: 6px;
 }

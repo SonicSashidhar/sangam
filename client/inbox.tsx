@@ -100,7 +100,9 @@ function Card({
   item: Review;
   onSent: (msg: string) => void;
 }) {
-  const [mode, choose] = useState<"EDIT" | "REPLY" | "DECLINE">();
+  const [mode, choose] = useState<"REPLY" | "DECLINE">();
+  const [draft, edit] = useState(r.draft || "");
+  const edited = draft !== r.draft;
   const [text, type] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
@@ -163,34 +165,31 @@ function Card({
         </>
       ) : (
         <>
+          <label>
+            {!mode
+              ? "Suggested reply"
+              : mode === "DECLINE"
+                ? "Decline request as " + r.agent
+                : "Reply as yourself"}
+            <textarea
+              key={mode || "draft"}
+              maxLength={limit}
+              rows={mode ? 4 : 2}
+              autoFocus={!!mode}
+              value={mode ? text : draft}
+              disabled={busy}
+              onInput={(e) => (mode ? type : edit)(e.currentTarget.value)}
+            />
+          </label>
           {mode ? (
             <>
-              <label>
-                {mode === "DECLINE"
-                  ? "Decline request as " + r.agent
-                  : mode === "EDIT"
-                    ? "Send as " + r.agent + " with your approval"
-                    : "Reply as yourself"}
-                <textarea
-                  maxLength={limit}
-                  rows={4}
-                  autoFocus
-                  value={text}
-                  disabled={busy}
-                  onInput={(e) => type(e.currentTarget.value)}
-                />
-              </label>
               <div class="reviewActions">
                 <button
                   class={mode === "DECLINE" ? "declined" : "primary"}
                   disabled={busy || !text.trim()}
                   onClick={() => send({ action: mode, reply: text })}
                 >
-                  {mode === "DECLINE"
-                    ? "Decline & send"
-                    : mode === "EDIT"
-                      ? "Approve & send"
-                      : "Send reply"}
+                  {mode === "DECLINE" ? "Decline & send" : "Send reply"}
                 </button>
                 <button
                   disabled={busy}
@@ -205,15 +204,19 @@ function Card({
             </>
           ) : (
             <>
-              <b>Suggested reply</b>
-              <div class="draft">{r.draft}</div>
               <div class="reviewActions">
                 <button
                   class="primary"
-                  disabled={busy || !r.draft}
-                  onClick={() => send({ action: "APPROVE" })}
+                  disabled={busy || !draft.trim()}
+                  onClick={() =>
+                    send(
+                      edited
+                        ? { action: "EDIT", reply: draft }
+                        : { action: "APPROVE" },
+                    )
+                  }
                 >
-                  Approve
+                  {edited ? "Approve & send" : "Approve"}
                 </button>
                 {r.reason === "APPROVAL_REQUIRED" && (
                   <button
@@ -232,20 +235,11 @@ function Card({
                 <button
                   disabled={busy}
                   onClick={() => {
-                    choose("EDIT");
-                    type(r.draft || "");
-                  }}
-                >
-                  Edit & send
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() => {
                     choose("REPLY");
                     type("");
                   }}
                 >
-                  Reply yourself
+                  Reply
                 </button>
               </div>
             </>

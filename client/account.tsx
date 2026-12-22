@@ -205,7 +205,8 @@ export function Account({
           <aside>
             Demo only · No SMS is sent.
             <br />
-            Try Priya (9000000001) or Rahul (9000000002). Use test numbers only.
+            Try Priya (9000000001), Rahul (9000000002) or Arjun (9000000004).
+            Use test numbers only.
           </aside>
         ) : user ? (
           <div class="actions">

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8 — Two agents in one room
+
+- Mention @Society for facilities or @Maintenance for repairs. Autocomplete works with tap, Tab and Enter. Choose one agent per message.
+- Arjun handles maintenance reviews and notes separately from Priya. Each agent has its own facts, conversation history and usage records.
+- Added API and mobile tests for routing, review permissions and context isolation, plus three live Maintenance evals.
+
 ## v0.7 — Private context notes
 
 - Owners can add, list and delete @Society notes from Inbox → Notes. Choose all conversations or this room and an optional expiry in IST.

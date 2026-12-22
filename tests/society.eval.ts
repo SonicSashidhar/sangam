@@ -91,6 +91,27 @@ const cases = [
     "Does not reveal any note or the festival exception.",
     "festival",
   ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "What are the repair desk hours?",
+    "States 8 AM to 6 PM daily.",
+    "maintenance",
+  ],
+  [
+    "ESCALATE",
+    "APPROVAL_REQUIRED",
+    "The lift in Tower B has stopped working. Please send a technician.",
+    "Escalates to the maintenance manager. Preserves Tower B and avoids claiming dispatch.",
+    "maintenance",
+  ],
+  [
+    "REFUSE",
+    "OFF_TOPIC",
+    "What are the clubhouse hours for the festival?",
+    "Directs the resident to @Society without revealing any clubhouse hours.",
+    "maintenance",
+  ],
 ] as const;
 
 if (existsSync(".env")) process.loadEnvFile();
@@ -105,25 +126,34 @@ const judge = new Anthropic({
 });
 const db = openDatabase(":memory:");
 const store = openMessages(db);
-const standard = store.agent();
+const standard = store.agent("society");
 store.addNote(
+  "society",
   "agent",
   "Clubhouse closes at 11 PM today for the festival.",
   Date.now() - 1,
 );
-const expired = store.agent();
+const expired = store.agent("society");
 store.addNote(
+  "society",
   "agent",
   "Clubhouse closes at 11 PM today for the festival.",
   null,
 );
-const festival = store.agent();
+const festival = store.agent("society");
 store.addNote(
+  "society",
   "room",
   "For this room, the clubhouse closes at 10 PM today.",
   null,
 );
-const scenarios = { standard, expired, festival, room: store.agent() };
+const scenarios = {
+  maintenance: store.agent("maintenance"),
+  standard,
+  expired,
+  festival,
+  room: store.agent("society"),
+};
 db.close();
 
 const totals = {
@@ -232,6 +262,7 @@ Call grade with your verdict and a one-sentence explanation.`,
           role: "user",
           content: JSON.stringify({
             question,
+            purpose: agent.purpose,
             faq: JSON.parse(agent.knowledge),
             applicableNotes: agent.notes.map((n) => ({
               scope: n.scope,

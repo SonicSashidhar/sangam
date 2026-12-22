@@ -1,9 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-import type { Note } from "./chat.ts";
+import type { AgentId, Note } from "./chat.ts";
 
-export const mention = /(?:^|\s)@society(?=$|[\s,.!?:;])/i;
 export type Agent = {
+  id: AgentId;
   name: string;
   purpose: string;
   behaviour: string;
@@ -27,54 +27,58 @@ const clock = new Intl.DateTimeFormat("en-IN", {
   timeStyle: "short",
   timeZone: "Asia/Kolkata",
 });
-const tool: Anthropic.Tool = {
-  name: "decide",
-  description:
-    "Return one response decision for the current resident question.",
-  input_schema: {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      action: { type: "string", enum: ["ANSWER", "ESCALATE", "REFUSE"] },
-      reason: {
-        type: "string",
-        enum: [
-          "GROUNDED",
-          "APPROVAL_REQUIRED",
-          "MISSING_KNOWLEDGE",
-          "UNSAFE_ADVICE",
-          "OFF_TOPIC",
-        ],
+// Limit citations to keys from this agent's current knowledge and active notes.
+function decisionTool(keys: string[]): Anthropic.Tool {
+  return {
+    name: "decide",
+    description:
+      "Return one response decision for the current resident question.",
+    input_schema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        action: { type: "string", enum: ["ANSWER", "ESCALATE", "REFUSE"] },
+        reason: {
+          type: "string",
+          enum: [
+            "GROUNDED",
+            "APPROVAL_REQUIRED",
+            "MISSING_KNOWLEDGE",
+            "UNSAFE_ADVICE",
+            "OFF_TOPIC",
+          ],
+        },
+        reply: {
+          type: "string",
+          description: "Answer for the resident, only for ANSWER.",
+        },
+        sources: {
+          type: "array",
+          items: { type: "string", enum: keys },
+          description: "Exact FAQ or active note keys supporting the answer.",
+        },
+        summary: {
+          type: "string",
+          description:
+            "For ESCALATE, summarize the request for the agent owner.",
+        },
+        draft: {
+          type: "string",
+          description:
+            "For ESCALATE, suggest a safe reply for the agent owner to review.",
+        },
       },
-      reply: {
-        type: "string",
-        description: "Answer for the resident, only for ANSWER.",
-      },
-      sources: {
-        type: "array",
-        items: { type: "string" },
-        description: "Exact FAQ or active note keys supporting the answer.",
-      },
-      summary: {
-        type: "string",
-        description: "For ESCALATE, summarize the request for the secretary.",
-      },
-      draft: {
-        type: "string",
-        description:
-          "For ESCALATE, suggest a safe reply for the secretary to review.",
-      },
+      required: ["action", "reason"],
     },
-    required: ["action", "reason"],
-  },
-};
+  };
+}
 
 // Record a failure reason while keeping provider details out of chat.
 export function failure(reason: string): Outcome {
   return {
     action: null,
     reason,
-    reply: "Society Sahayak is unavailable. Please try again later.",
+    reply: "I’m unavailable. Please try again later.",
   };
 }
 // Accept only short text fields from the model.
@@ -82,6 +86,7 @@ const clean = (x: unknown) =>
   typeof x === "string" && x.length <= 500 ? x.trim() : "";
 // Keep the summary and draft private while the owner reviews the request.
 function review(
+  agent: AgentId,
   reason: string,
   question: string,
   data?: Record<string, unknown>,
@@ -92,9 +97,8 @@ function review(
     summary: clean(data?.summary) || question.slice(0, 500),
     draft:
       clean(data?.draft) ||
-      "Please share any details the secretary should check.",
-    reply:
-      "I’ve sent this to the society secretary for review. I’ll share the reply here.",
+      "Please share any details the agent owner should check.",
+    reply: `I’ve sent this to the ${agent === "maintenance" ? "maintenance manager" : "society secretary"} for review. I’ll share the reply here.`,
   };
 }
 
@@ -103,6 +107,7 @@ export function validateDecision(
   raw: unknown,
   question: string,
   knowledge: Record<string, string>,
+  agent: AgentId = "society",
 ): Outcome {
   const data = raw as Record<string, unknown> | null;
   if (
@@ -123,6 +128,7 @@ export function validateDecision(
     )
   )
     return review(
+      agent,
       "APPROVAL_REQUIRED",
       question,
       data?.action === "ESCALATE" ? data : undefined,
@@ -136,13 +142,16 @@ export function validateDecision(
     return {
       action: "REFUSE",
       reason: "OFF_TOPIC",
-      reply: "I can help with Gulmohar Heights facilities and society rules.",
+      reply:
+        agent === "maintenance"
+          ? "I can help with repairs, plumbing and lift faults. Ask @Society about facility rules."
+          : "I can help with Gulmohar Heights facilities and society rules.",
     };
   if (
     data?.action === "ESCALATE" &&
     (data.reason === "APPROVAL_REQUIRED" || data.reason === "MISSING_KNOWLEDGE")
   )
-    return review(data.reason, question, data);
+    return review(agent, data.reason, question, data);
   const reply = clean(data?.reply);
   if (data?.action !== "ANSWER" || data.reason !== "GROUNDED" || !reply)
     return failure("INVALID_RESPONSE");
@@ -153,7 +162,7 @@ export function validateDecision(
       (k) => typeof k === "string" && Object.hasOwn(knowledge, k),
     )
   )
-    return review("MISSING_KNOWLEDGE", question);
+    return review(agent, "MISSING_KNOWLEDGE", question);
   const facts = data.sources.map((k) => knowledge[k]).join(" ");
   // A resident may ask about a time inside the published hours, e.g. 7 AM.
   // Normalize numbers and clock times before checking the reply against its sources.
@@ -173,7 +182,7 @@ export function validateDecision(
     /\bnote_\d+\b|\b(?:private|internal|admin|context) notes?\b/i.test(reply) ||
     numbers(reply).some((n) => !allowed.has(n))
   )
-    return review("MISSING_KNOWLEDGE", question);
+    return review(agent, "MISSING_KNOWLEDGE", question);
   return { action: "ANSWER", reason: "GROUNDED", reply };
 }
 
@@ -211,7 +220,7 @@ export function deepseek(key?: string) {
       model: "deepseek-flash",
       max_tokens: 450,
       thinking: { type: "disabled" },
-      tools: [tool],
+      tools: [decisionTool(Object.keys(knowledge))],
       tool_choice: { type: "tool", name: "decide" },
       system: `You are ${agent.name} in Gulmohar Heights. ${agent.purpose} ${agent.behaviour}
 Society calendar: ${clock.format(new Date())}. Resolve relative days using this calendar.
@@ -229,7 +238,7 @@ Call decide exactly once. ANSWER/GROUNDED only from cited FAQ or active note key
       result.stop_reason === "tool_use" &&
       calls.length === 1 &&
       calls[0].name === "decide"
-        ? validateDecision(calls[0].input, question, knowledge)
+        ? validateDecision(calls[0].input, question, knowledge, agent.id)
         : failure("INVALID_RESPONSE");
     return {
       ...decision,

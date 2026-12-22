@@ -42,3 +42,20 @@ export type Note = {
   created: number;
   expires: number | null;
 };
+
+export const agents = [
+  { id: "society", handle: "@Society", name: "Society Sahayak" },
+  { id: "maintenance", handle: "@Maintenance", name: "Maintenance Helpdesk" },
+] as const;
+export type AgentId = (typeof agents)[number]["id"];
+export type InboxSignal = { count: number; agent: AgentId };
+
+// Use the same boundaries for routing and removing the addressed handle.
+export function mentionPattern(handle: string) {
+  return new RegExp("(?:^|\\s)" + handle + "(?=$|[\\s,.!?:;])", "gi");
+}
+
+// Match complete room handles, ignoring emails, unknown names and repeated mentions.
+export function targets(text: string) {
+  return agents.filter((a) => mentionPattern(a.handle).test(text));
+}

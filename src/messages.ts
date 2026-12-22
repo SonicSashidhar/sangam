@@ -1,5 +1,6 @@
-import { mention, type Agent, type Outcome } from "./society.ts";
+import type { Agent, Outcome } from "./society.ts";
 import type { DatabaseSync } from "node:sqlite";
+import type { AgentId } from "./chat.ts";
 import type { Message, Send, Resolution, Review, Note } from "./chat.ts";
 
 // Keep the original storage key so the renamed demo retains its history.
@@ -12,7 +13,7 @@ export function openMessages(db: DatabaseSync) {
     "UPDATE agent_runs SET status='FAILED',reason='INTERRUPTED' WHERE status='RUNNING'",
   );
   const start = db.prepare(
-    "INSERT INTO agent_runs(agent_id,trigger_message_id,status,created_at) VALUES('society',?,'RUNNING',?)",
+    "INSERT INTO agent_runs(agent_id,trigger_message_id,status,created_at) VALUES(?,?,'RUNNING',?)",
   );
   const finish =
     db.prepare(`UPDATE agent_runs SET response_message_id=?,status=?,decision=?,reason=?,summary=?,suggested_reply=?,input_tokens=?,output_tokens=?,latency_ms=?
@@ -43,12 +44,13 @@ export function openMessages(db: DatabaseSync) {
   );
   const answer =
     db.prepare(`INSERT INTO messages(room,agent,reply_to,id,text,time)
- VALUES(?, 'society',?,?,?,?) ON CONFLICT DO NOTHING RETURNING seq`);
+ VALUES(?, ?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING seq`);
   const context =
     db.prepare(`SELECT q.text AS question,a.text AS answer FROM messages q
+ JOIN agent_runs r ON r.trigger_message_id=q.seq AND r.agent_id=?
  JOIN messages a ON a.reply_to=q.seq AND a.room=q.room
  WHERE q.room=? AND q.sender=? AND q.seq<?
- AND (a.reviewed_by IS NOT NULL OR (a.agent='society' AND NOT EXISTS
+ AND (a.reviewed_by IS NOT NULL OR (a.agent=r.agent_id AND NOT EXISTS
  (SELECT 1 FROM messages f WHERE f.reply_to=q.seq AND f.reviewed_by IS NOT NULL)))
  ORDER BY q.seq DESC LIMIT 5`);
   const page = db.prepare(
@@ -61,40 +63,56 @@ export function openMessages(db: DatabaseSync) {
     "SELECT coalesce(max(seq),0) AS seq FROM messages WHERE room=?",
   );
   const bySeq = db.prepare(`SELECT ${columns} FROM messages WHERE seq=?`);
-  const ownerQuery = db.prepare("SELECT owner FROM agents WHERE id='society'");
+
   const openRequest =
     db.prepare(`SELECT 1 FROM escalations e JOIN agent_runs r ON e.run_id=r.id
     JOIN messages q ON q.seq=r.trigger_message_id WHERE e.status='OPEN' AND q.seq=? AND q.sender=? AND q.room=?`);
   // Only the current room and agent-wide notes can reach this invocation.
-  function notes() {
+  function notes(agent: AgentId) {
     return db
       .prepare(
         `SELECT id, CASE WHEN room IS NULL THEN 'agent' ELSE 'room' END AS scope,
       text,created,expires FROM context_notes
-      WHERE agent='society' AND (room IS NULL OR room=?) AND (expires IS NULL OR expires>?)
+      WHERE agent=? AND (room IS NULL OR room=?) AND (expires IS NULL OR expires>?)
       ORDER BY room IS NULL, id DESC`,
       )
-      .all(room, Date.now()) as Note[];
+      .all(agent, room, Date.now()) as Note[];
   }
   return {
     notes,
     // Derive the room and agent on the server instead of accepting arbitrary IDs.
-    addNote(scope: Note["scope"], text: string, expires: number | null) {
+    addNote(
+      agent: AgentId,
+      scope: Note["scope"],
+      text: string,
+      expires: number | null,
+    ) {
       db.prepare(
-        "INSERT INTO context_notes(agent,room,text,created,expires) VALUES('society',?,?,?,?)",
-      ).run(scope === "room" ? room : null, text, Date.now(), expires);
+        "INSERT INTO context_notes(agent,room,text,created,expires) VALUES(?,?,?,?,?)",
+      ).run(agent, scope === "room" ? room : null, text, Date.now(), expires);
     },
     // Limit deletion to notes managed from this room.
-    deleteNote(id: number) {
+    deleteNote(agent: AgentId, id: number) {
       return db
         .prepare(
-          "DELETE FROM context_notes WHERE id=? AND agent='society' AND (room IS NULL OR room=?)",
+          "DELETE FROM context_notes WHERE id=? AND agent=? AND (room IS NULL OR room=?)",
         )
-        .run(id, room).changes;
+        .run(id, agent, room).changes;
     },
-    // Restrict inbox notifications and actions to the seeded agent's owner.
-    owner() {
-      return String(ownerQuery.get()!.owner);
+    // Each demo owner manages one agent, selected from their signed-in identity.
+    ownedBy(owner: string) {
+      return db.prepare("SELECT id FROM agents WHERE owner=?").get(owner)
+        ?.id as AgentId | undefined;
+    },
+    // Route review and detail notifications using the original run.
+    ownerFor(trigger: number) {
+      return String(
+        db
+          .prepare(
+            "SELECT owner FROM agents a JOIN agent_runs r ON r.agent_id=a.id WHERE r.trigger_message_id=?",
+          )
+          .get(trigger)!.owner,
+      );
     },
     // Count pending items without fetching any private text.
     pending(owner: string) {
@@ -178,7 +196,10 @@ export function openMessages(db: DatabaseSync) {
       });
     },
     // Save a new human message and start its agent run in the same transaction.
-    save({ sender, id, text, detailFor }: Send & { sender: string }) {
+    save(
+      { sender, id, text, detailFor }: Send & { sender: string },
+      target?: AgentId,
+    ) {
       return transaction(() => {
         if (detailFor && !openRequest.get(detailFor, sender, room)) {
           const existing = lookup.get(room, sender, id) as Message | undefined;
@@ -195,26 +216,26 @@ export function openMessages(db: DatabaseSync) {
         );
         const message = lookup.get(room, sender, id) as Message;
         const created = result.changes === 1;
-        if (created && !detailFor && mention.test(text))
-          start.run(message.seq, message.time);
+        if (created && target) start.run(target, message.seq, message.time);
         return { message, created };
       });
     },
-    // Load the current society agent settings for the next decision.
-    agent() {
+    // Load the selected agent settings for the next decision.
+    agent(id: AgentId) {
       const settings = db
         .prepare(
-          "SELECT name,purpose,behaviour,knowledge,escalation_rules FROM agents WHERE id='society'",
+          "SELECT id,name,purpose,behaviour,knowledge,escalation_rules FROM agents WHERE id=?",
         )
-        .get() as Omit<Agent, "notes">;
-      return { ...settings, notes: notes() };
+        .get(id) as Omit<Agent, "notes">;
+      return { ...settings, notes: notes(id) };
     },
     // Store the public reply and private run outcome atomically.
-    answer(m: Message, result: Outcome) {
+    answer(m: Message, agent: AgentId, result: Outcome) {
       return transaction(() => {
         const now = Date.now();
         const saved = answer.get(
           room,
+          agent,
           m.seq,
           crypto.randomUUID(),
           result.reply,
@@ -247,9 +268,9 @@ export function openMessages(db: DatabaseSync) {
       });
     },
     // Build chronological model context from this resident’s last five exchanges.
-    context(m: Message) {
+    context(m: Message, agent: AgentId) {
       return context
-        .all(room, m.sender, m.seq)
+        .all(agent, room, m.sender, m.seq)
         .reverse()
         .flatMap((row) => [
           { role: "user" as const, content: String(row.question) },

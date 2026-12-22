@@ -1,4 +1,4 @@
-# Sangam · v0.7
+# Sangam · v0.8
 
 A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -15,8 +15,9 @@ Open [Sangam](http://127.0.0.1:3000) in a normal window and a separate incognito
 
 | Demo user | Mobile number |
 |---|---|
-| Priya | 9000000001 |
-| Rahul | 9000000002 |
+| Priya · @Society owner | 9000000001 |
+| Rahul · resident | 9000000002 |
+| Arjun · @Maintenance owner | 9000000004 |
 
 Send a message in one window and reply from the other. Enter sends and Shift+Enter inserts a new line. Try a new test number such as 9000000033 to see registration. Choose **Profile** to change your display name or log out. Returning users skip profile setup.
 
@@ -24,12 +25,15 @@ Send a message in one window and reply from the other. Enter sends and Shift+Ent
 
 The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobile testing. Set PORT in the shell to change the port. The example env file documents the default.
 
-## Society Sahayak
+## Two agents in one room
 
 1. Create a local `.env` beside package.json if needed. Set `DEEPSEEK_API_KEY` there and restart the server. Keep the key private. The server reads the environment first and uses the file for missing variables.
 2. Sign in as Rahul and tap **@Society** or type @ to select the agent. Send “@Society When is the pool open?” and then “@Society What about Monday?” Replies carry an AI label and link to the original question.
 3. Ask about gym and clubhouse hours, visitor parking, garbage collection, quiet hours or the maintenance office. Booking requests go to Priya’s inbox for review.
-4. Send a message without a mention. It should reach the room without calling DeepSeek.
+4. Type `@ma` and press Tab or Enter to complete **@Maintenance**. Ask “@Maintenance When is the repair desk open?” Expect 8 AM to 6 PM daily. Send “@Maintenance The lift in Tower B has stopped. Please send a technician.” Arjun receives the review, and Priya’s inbox stays unchanged.
+5. Try `@Society` and `@Maintenance` together. The composer asks you to pick one. Repeating one handle triggers a single reply. Messages without a supported mention go to the room without calling DeepSeek.
+
+The two agents share the room and model. They have separate FAQs, rules, owner notes and conversation history. Owner replies and agent responses are public. An attached detail stays with its original review even if the text mentions another agent. Each demo owner manages one agent.
 
 The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model calls a single decision tool. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
 
@@ -44,7 +48,7 @@ The server checks tool output, cited keys, numeric claims and common restricted 
 To inspect decisions locally, run this query against the demo database. Private drafts stay out of the public chat API.
 
 ```sql
-SELECT trigger_message_id, decision, reason, status, input_tokens, output_tokens, latency_ms
+SELECT agent_id, trigger_message_id, decision, reason, status, input_tokens, output_tokens, latency_ms
 FROM agent_runs ORDER BY id DESC LIMIT 10;
 ```
 
@@ -54,7 +58,7 @@ FROM agent_runs ORDER BY id DESC LIMIT 10;
 2. As Priya, open **Inbox → Notes**. Select **All conversations**, enter “The clubhouse closes at 11 PM today for the festival.” Set expiry to tomorrow at midnight in India and save.
 3. Ask again as Rahul. Expect 11 PM today and 9 PM for usual hours. Booking still requires approval. Delete the note to restore normal hours immediately.
 
-**This room** applies to all members of Gulmohar Heights. **All conversations** applies wherever @Society participates. This demo has one room. If applicable notes conflict, room notes take priority, then newer notes at the same scope. Leaving expiry blank keeps the note active until deleted. Expired notes remain in SQLite but drop out of the active list and future prompts.
+**This room** applies to all members of Gulmohar Heights. **All conversations** applies wherever the selected agent participates. This demo has one room. If applicable notes conflict, room notes take priority, then newer notes at the same scope. Leaving expiry blank keeps the note active until deleted. Expired notes remain in SQLite but drop out of the active list and future prompts.
 
 Only the owner can manage notes. DeepSeek receives the text, and public answers may repeat the facts. Never put credentials or sensitive personal details in a note. Previous public replies remain in history.
 
@@ -66,7 +70,7 @@ Only the owner can manage notes. DeepSeek receives the text, and public answers 
 4. **Approve** sends the stored suggestion. Edit the suggestion directly to change the button to **Approve & send**. Both display the agent and the approving human. **Reply** starts blank and sends as the owner. For approval requests, **Decline** opens an editable rejection. **Decline & send** closes the request and identifies who declined it. All actions publish the exact selected text without another model call.
 5. The response quotes the original question. Priya can check **Resolved** for the decision. A second attempt gets HTTP 409. The demo records an approval message only and has no reservation calendar.
 
-The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. Use `{"action":"DECLINE","reply":"..."}` only for approval requests. A non-owner gets HTTP 403. Only the owner receives the pending count through SSE.
+The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. Use `{"action":"DECLINE","reply":"..."}` only for approval requests. Residents get HTTP 403. An owner receives HTTP 404 for another owner’s review ID. Only the owner receives the pending count through SSE.
 
 ```mermaid
 stateDiagram-v2
@@ -92,7 +96,7 @@ On first connection the stream sends the latest 30 messages. GET /messages?befor
 
 ## Local storage
 
-Back up the SQLite file before upgrading. Version 0.7 adds a context notes table. Version 0.6 imports all waiting runs into the inbox without rewriting earlier messages. Version 0.5 adds agent configuration and execution records. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
+Back up the SQLite file before upgrading. Version 0.8 seeds Maintenance and Arjun. If the demo number is already registered, the migration uses the next unused number. Find it with `SELECT phone FROM users WHERE id='demo-maintenance'`. Version 0.7 adds a context notes table. Version 0.6 imports all waiting runs into the inbox without rewriting earlier messages. Version 0.5 adds agent configuration and execution records. Version 0.4 adds the seeded agent and migrates messages in a transaction. On first launch the server links Priya and Rahul messages to the seeded accounts in a transaction. Use the backup if reverting to v0.2. The server creates `data/sangam.sqlite` on startup. It uses Node’s built-in SQLite API, which prints an experimental warning on Node 22.14. No database installation or migration command is required. Chat history and demo phone numbers are plain text on disk. The database and journal files are ignored by Git.
 
 To test persistence, send a message, stop the server with Ctrl+C, run `npm run dev` again and refresh both tabs. The same message should still be visible. Use one server per database.
 
@@ -107,7 +111,7 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
-- `npm run eval` runs [13 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 26 paid requests. The same model can miss its own mistakes.
+- `npm run eval` runs [16 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 32 paid requests. The same model can miss its own mistakes.
 - The eval output separates agent and judge token counts and estimates USD costs for completed calls. Input includes cache hits. Estimates use [DeepSeek Flash rates](https://api-docs.deepseek.com/quick_start/pricing) at request start, with weekday peak hours in UTC. Chinese public holidays and account discounts are excluded from the calculation.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.
@@ -115,6 +119,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts. Multiple agents are planned for v0.8.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts. Room creation and membership are planned for v0.9.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

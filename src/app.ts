@@ -1,9 +1,12 @@
-import { failure, mention, type deepseek, type Outcome } from "./society.ts";
+import { failure, type deepseek, type Outcome } from "./society.ts";
 import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
 import type { ServerResponse } from "node:http";
 import {
+  targets,
+  mentionPattern,
+  type agents,
   limit,
   type Message,
   type Note,
@@ -59,26 +62,28 @@ export function createApp(
 
   // Count only pending requests owned by this agent owner.
   function inboxEvent(owner: string) {
-    const row = store.pending(owner);
+    const row = { ...store.pending(owner), agent: store.ownedBy(owner) };
     return "event: inbox\ndata: " + JSON.stringify(row) + "\n\n";
   }
   // Signal a changed inbox without putting summaries or drafts on the shared stream.
-  function notifyOwner() {
-    const owner = store.owner();
+  function notifyOwner(trigger: number) {
+    const owner = store.ownerFor(trigger);
     const event = inboxEvent(owner);
     for (const [stream, meta] of streams)
       if (meta.user === owner && meta.expires > Date.now()) stream.write(event);
   }
   // Keep note content out of chat, snapshots and public event streams.
   app.get("/notes", async (req, reply) => {
-    if (req.account!.id !== store.owner()) return reply.code(403).send();
-    return store.notes();
+    const agentId = store.ownedBy(req.account!.id);
+    if (!agentId) return reply.code(403).send();
+    return store.notes(agentId);
   });
   // Store a temporary fact with an optional exclusive expiry.
   app.post<{ Body: Pick<Note, "scope" | "text" | "expires"> }>(
     "/notes",
     async (req, reply) => {
-      if (req.account!.id !== store.owner()) return reply.code(403).send();
+      const agentId = store.ownedBy(req.account!.id);
+      if (!agentId) return reply.code(403).send();
       const body = req.body;
       if (
         !body ||
@@ -93,22 +98,23 @@ export function createApp(
             body.expires > 8640000000000000))
       )
         return reply.code(400).send();
-      store.addNote(body.scope, body.text.trim(), body.expires);
-      return reply.code(201).send(store.notes());
+      store.addNote(agentId, body.scope, body.text.trim(), body.expires);
+      return reply.code(201).send(store.notes(agentId));
     },
   );
   // Return the updated list so the owner can see the remaining overrides.
   app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
-    if (req.account!.id !== store.owner()) return reply.code(403).send();
+    const agentId = store.ownedBy(req.account!.id);
+    if (!agentId) return reply.code(403).send();
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send();
-    if (!store.deleteNote(id)) return reply.code(404).send();
-    return store.notes();
+    if (!store.deleteNote(agentId, id)) return reply.code(404).send();
+    return store.notes(agentId);
   });
   // List pending and resolved reviews for the signed-in owner.
   app.get("/escalations", async (req, reply) => {
     const owner = req.account!.id;
-    if (owner !== store.owner()) return reply.code(403).send();
+    if (!store.ownedBy(owner)) return reply.code(403).send();
     return store.inbox(owner);
   });
   // Accept a server-side draft or the exact text written by the owner.
@@ -116,7 +122,7 @@ export function createApp(
     "/escalations/:id/resolve",
     async (req, reply) => {
       const owner = req.account!.id;
-      if (owner !== store.owner()) return reply.code(403).send();
+      if (!store.ownedBy(owner)) return reply.code(403).send();
       const { body } = req;
       if (
         !/^\d+$/.test(req.params.id) ||
@@ -134,27 +140,31 @@ export function createApp(
       const saved = store.resolve(Number(req.params.id), owner, body);
       if (typeof saved === "number") return reply.code(saved).send();
       broadcast(frame(saved));
-      notifyOwner();
+      notifyOwner(saved.replyTo!);
       return saved;
     },
   );
   const active = new Set<string>();
   // Run a mention within concurrency limits and publish the saved outcome.
-  async function respond(m: Message) {
+  async function respond(m: Message, target: (typeof agents)[number]) {
     let result: Outcome = failure("NO_KEY");
-    const question = m.text.replace(mention, " ").trim();
+    const question = m.text.replace(mentionPattern(target.handle), " ").trim();
+    const slot = m.sender + ":" + target.id;
     if (!question)
       result = {
         action: "ANSWER",
         reason: "HELP",
-        reply: "Ask me about the gym, clubhouse or visitor parking.",
+        reply:
+          target.id === "maintenance"
+            ? "Ask me about the repair desk, lift faults or leaks."
+            : "Ask me about the gym, clubhouse or visitor parking.",
       };
-    else if (ask && active.size < 4 && !active.has(m.sender)) {
-      active.add(m.sender);
+    else if (ask && active.size < 4 && !active.has(slot)) {
+      active.add(slot);
       try {
-        const agent = store.agent();
+        const agent = store.agent(target.id);
         result = await ask(
-          [...store.context(m), { role: "user", content: question }],
+          [...store.context(m, target.id), { role: "user", content: question }],
           agent,
           m.name,
         );
@@ -162,7 +172,7 @@ export function createApp(
         if (
           !closed &&
           store
-            .notes()
+            .notes(target.id)
             .map((n) => n.id)
             .join() !== agent.notes.map((n) => n.id).join()
         )
@@ -170,12 +180,12 @@ export function createApp(
             ...failure("CONTEXT_CHANGED"),
             input: result.input,
             output: result.output,
-            reply: "Society information changed. Please ask again.",
+            reply: "Agent information changed. Please ask again.",
           };
       } catch {
         result = failure("PROVIDER_ERROR");
       } finally {
-        active.delete(m.sender);
+        active.delete(slot);
       }
     } else if (ask)
       result = {
@@ -183,9 +193,9 @@ export function createApp(
         reply: "I’m still handling another request. Please ask again shortly.",
       };
     if (closed) return;
-    const saved = store.answer(m, result);
+    const saved = store.answer(m, target.id, result);
     if (saved) broadcast(frame(saved));
-    if (saved?.waiting) notifyOwner();
+    if (saved?.waiting) notifyOwner(m.seq);
   }
   const epoch = crypto.randomUUID();
   // Encode the server epoch and message sequence in a resumable SSE frame.
@@ -235,7 +245,11 @@ export function createApp(
       },
     },
     async ({ body, account }, reply) => {
-      const result = store.save({ ...body, sender: account!.id });
+      const addressed = body.detailFor ? [] : targets(body.text);
+      if (addressed.length > 1)
+        return reply.code(400).send({ error: "Mention one agent at a time." });
+      const target = addressed[0];
+      const result = store.save({ ...body, sender: account!.id }, target?.id);
       if (!result)
         return reply.code(409).send({ error: "Request no longer open" });
       const { message, created } = result;
@@ -246,9 +260,9 @@ export function createApp(
           : reply.code(409).send({ error: "Message ID reused" });
       broadcast(frame(message));
       reply.code(201).send(message);
-      if (body.detailFor) notifyOwner();
-      else if (mention.test(message.text))
-        void respond(message).catch(() =>
+      if (body.detailFor) notifyOwner(body.detailFor);
+      else if (target)
+        void respond(message, target).catch(() =>
           app.log.error("Could not store the agent reply"),
         );
       return reply;
@@ -294,7 +308,7 @@ export function createApp(
     const expires = request.account!.expires;
     const user = request.account!.id;
     streams.set(stream, { session: sessionKey(request), expires, user });
-    if (user === store.owner()) stream.write(inboxEvent(user));
+    if (store.ownedBy(user)) stream.write(inboxEvent(user));
     const timer = setInterval(
       () =>
         expires <= Date.now()

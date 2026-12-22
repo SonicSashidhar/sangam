@@ -1,6 +1,11 @@
 import { Notes } from "./notes";
 import { useEffect, useState } from "preact/hooks";
-import { limit, type Resolution, type Review } from "../src/chat";
+import {
+  limit,
+  type InboxSignal,
+  type Resolution,
+  type Review,
+} from "../src/chat";
 
 // Load private details only while the owner has the inbox open.
 export function Inbox({
@@ -8,7 +13,7 @@ export function Inbox({
   back,
   refresh,
 }: {
-  signal: { count: number };
+  signal: InboxSignal;
   back: () => void;
   refresh: () => void;
 }) {
@@ -66,7 +71,7 @@ export function Inbox({
         ))}
       </nav>
       {view === "Notes" ? (
-        <Notes refresh={refresh} />
+        <Notes agent={signal.agent} refresh={refresh} />
       ) : (
         <div class="reviews">
           {notice && <div role="status">{notice}</div>}

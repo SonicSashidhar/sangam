@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import type { Note } from "../src/chat";
+import { agents, type AgentId, type Note } from "../src/chat";
 
 const date = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
@@ -7,8 +7,14 @@ const date = new Intl.DateTimeFormat("en-IN", {
   timeStyle: "short",
 });
 
-// Manage Society Sahayak's private notes outside the shared chat stream.
-export function Notes({ refresh }: { refresh: () => void }) {
+// Manage the current owner's private notes outside the shared chat stream.
+export function Notes({
+  agent,
+  refresh,
+}: {
+  agent: AgentId;
+  refresh: () => void;
+}) {
   const [notes, set] = useState<Note[]>();
   const [busy, wait] = useState(false);
   const [notice, say] = useState("");
@@ -76,7 +82,7 @@ export function Notes({ refresh }: { refresh: () => void }) {
             form.reset();
         }}
       >
-        <h2>Private notes · @Society</h2>
+        <h2>Private notes · {agents.find((a) => a.id === agent)?.handle}</h2>
         <small>
           Only you see these notes. The agent can share facts in chat. Leave out
           personal details.
@@ -95,7 +101,11 @@ export function Notes({ refresh }: { refresh: () => void }) {
             required
             maxLength={500}
             rows={3}
-            placeholder="The clubhouse stays open until 11 PM today."
+            placeholder={
+              agent === "maintenance"
+                ? "The repair desk opens at 10 AM today."
+                : "The clubhouse stays open until 11 PM today."
+            }
           />
         </label>
         <label>

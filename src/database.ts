@@ -8,7 +8,27 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 8) return db;
+  if (version === 9) return db;
+  // Seed a separate maintenance owner without granting privileges to an existing phone.
+  function addMaintenance() {
+    db.exec("BEGIN IMMEDIATE");
+    let phone = 9000000004;
+    const taken = db.prepare("SELECT 1 FROM users WHERE phone=?");
+    while (taken.get(String(phone))) phone++;
+    db.prepare(
+      "INSERT INTO users(id,phone,name) VALUES('demo-maintenance',?,'Arjun')",
+    ).run(String(phone));
+    db.exec(`
+      INSERT INTO agents(id,name,owner,purpose,behaviour,knowledge,escalation_rules) VALUES(
+        'maintenance','Maintenance Helpdesk','demo-maintenance',
+        'Help Gulmohar Heights residents with lift faults, plumbing and repairs. Use REFUSE/OFF_TOPIC for facility rules and clubhouse questions handled by @Society.',
+        'Use concise friendly English. For repair reports collect only the location and issue. Never claim a technician was dispatched.',
+        '{"desk":"The repair desk is open from 8 AM to 6 PM daily.","lift":"For a lift fault report the tower and lift number.","plumbing":"For a leak report the location and whether water is still flowing."}',
+        'Escalate requests for repairs, reported breakdowns, technician visits and costs to the maintenance manager for action. Use APPROVAL_REQUIRED for actions. Never invent repair status or arrival times.'
+      );
+      PRAGMA user_version=9; COMMIT;`);
+    return db;
+  }
   // Add scoped notes without rewriting existing conversations or reviews.
   function addNotes() {
     db.exec(`BEGIN IMMEDIATE;
@@ -19,16 +39,17 @@ export function openDatabase(path: string) {
     ) STRICT;
     PRAGMA user_version=8;
     COMMIT;`);
-    return db;
+    return addMaintenance();
   }
-  if (version === 7) return addNotes();
-  const auditTable = `CREATE TABLE audit_events(
+  try {
+    if (version === 8) return addMaintenance();
+    if (version === 7) return addNotes();
+    const auditTable = `CREATE TABLE audit_events(
  id INTEGER PRIMARY KEY, escalation_id INTEGER UNIQUE NOT NULL REFERENCES escalations(id),
  actor TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL CHECK(action IN ('APPROVE','EDIT','REPLY','DECLINE')),
  original_draft TEXT, sent_text TEXT NOT NULL, created_at INTEGER NOT NULL
  ) STRICT;`;
-  if (version === 6) {
-    try {
+    if (version === 6) {
       db.exec(`BEGIN IMMEDIATE;
  ALTER TABLE audit_events RENAME TO old_events;
  ${auditTable}
@@ -37,16 +58,10 @@ export function openDatabase(path: string) {
  PRAGMA user_version=7;
  COMMIT;`);
       return addNotes();
-    } catch (error) {
-      db.close();
-      throw error;
     }
-  }
-  if (version !== 0 && version !== 3 && version !== 4 && version !== 5) {
-    db.close();
-    throw Error("Unsupported database version");
-  }
-  try {
+    if (version !== 0 && version !== 3 && version !== 4 && version !== 5) {
+      throw Error("Unsupported database version");
+    }
     if (version === 0) {
       db.exec(`BEGIN IMMEDIATE;
  CREATE TABLE users(id TEXT PRIMARY KEY,phone TEXT UNIQUE NOT NULL,name TEXT NOT NULL) STRICT;

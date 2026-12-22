@@ -103,3 +103,11 @@ The agent owner supplies a fact once. SQLite keeps the creation time, optional e
 The prompt prioritizes applicable room notes over agent notes and uses the newest within a scope. Only active notes and FAQs supply valid citation keys. Code checks numeric claims and enforces restricted actions. Interpreting free text, dates and conflicting facts still depends on the model. Expiry removes a source from future requests but does not retract public messages or erase earlier conversation history.
 
 Notes are owner-only in the app, shared with DeepSeek for inference, and intended for facts safe to communicate publicly. A room is a shared conversation. Resident-specific private records need a separate access model.
+
+## ADR 008 — Explicit agent routing
+
+A shared list of two handles drives the composer and server. The server resolves a complete, case-insensitive mention before saving the message and its run. Routing adds no model call. Unknown names are ordinary chat. Multiple different agents require a choice. Only new human messages can start runs, so agent replies and owner resolutions cannot trigger loops.
+
+The original run identifies the agent even when a human sends the final response. History queries use that run, room and resident. Each request loads only that agent’s FAQ and active notes. Each owner gets their own count, notes and review access. Public chat is still shared. These demo accounts each own one agent. Supporting multiple agents per owner will require an explicit owner-side agent selector.
+
+Allow one in-flight request per resident and agent, with four total per server. A slow Maintenance request leaves Society available. Token totals remain on each run and can be grouped by agent_id.

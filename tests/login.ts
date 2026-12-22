@@ -6,6 +6,10 @@ export async function login(p: Page, url: string, phone = "9000000001") {
   await p.getByRole("button", { name: "Continue" }).click();
   await p.getByLabel("Verification code").fill("123456");
   await p.getByRole("button", { name: "Verify" }).click();
-  if (phone === "9000000001" || phone === "9000000002")
+  if (
+    phone === "9000000001" ||
+    phone === "9000000002" ||
+    phone === "9000000004"
+  )
     await expect(p.getByText("Connected")).toBeVisible();
 }

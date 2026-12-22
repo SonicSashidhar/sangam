@@ -2,7 +2,17 @@ import { Inbox } from "./inbox";
 import { Account, useAccount } from "./account";
 import { render } from "preact";
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
-import { key, limit, type Send, type Message, type User } from "../src/chat";
+import {
+  agents,
+  targets,
+  mentionPattern,
+  type InboxSignal,
+  key,
+  limit,
+  type Send,
+  type Message,
+  type User,
+} from "../src/chat";
 import "./style.css";
 
 // Draw the society illustration without downloading an image.
@@ -97,7 +107,7 @@ function Chat({
   change: (user: User | null) => void;
   refresh: () => void;
 }) {
-  const [signal, signalInbox] = useState<{ count: number }>();
+  const [signal, signalInbox] = useState<InboxSignal>();
   const [inbox, openInbox] = useState(false);
   const [closedDetail, markClosed] = useState(false);
   const [detail, attach] = useState<Message | null>(null);
@@ -184,20 +194,40 @@ function Chat({
     }
   }
   const partial = draft.match(/(?:^|\s)(@\w*)$/)?.[1];
-  const suggest = partial && "@society".startsWith(partial.toLowerCase());
-  const showSuggestion =
-    suggest && !pending && draft.length - partial.length + 9 <= limit;
-  // Complete the partial handle or prepend it to the draft.
-  function mention() {
-    const next = suggest
-      ? draft.slice(0, -partial.length) + "@Society "
-      : "@Society " + draft;
+  const addressed = targets(draft);
+  const multiple = !detail && addressed.length > 1;
+  const suggestions =
+    partial && !detail && !pending
+      ? agents.filter(
+          (a) =>
+            a.handle.toLowerCase().startsWith(partial.toLowerCase()) &&
+            draft.length - partial.length + a.handle.length + 1 <= limit,
+        )
+      : [];
+  // Complete a partial handle or switch the addressed agent without losing the question.
+  function mention(handle: string) {
+    const next = multiple
+      ? handle +
+        " " +
+        addressed
+          .reduce(
+            (text, a) => text.replace(mentionPattern(a.handle), " "),
+            draft,
+          )
+          .trimStart()
+      : partial
+        ? draft.slice(0, -partial.length) + handle + " "
+        : addressed.length === 1
+          ? draft.replace(mentionPattern(addressed[0].handle), (m) =>
+              m.replace(/@\w+/, handle),
+            )
+          : handle + " " + draft;
     if (next.length <= limit) type(next);
     input.current?.focus();
   }
   // Send the draft and reuse its message ID if delivery needs a retry.
   async function send() {
-    if (!draft.trim() || (pending && !error)) return;
+    if (multiple || !draft.trim() || (pending && !error)) return;
     const m = pending || {
       id: crypto.randomUUID(),
       text: draft.trim(),
@@ -277,13 +307,15 @@ function Chat({
         )}
       </header>
       <nav>
-        <button
-          class="ask"
-          disabled={!!pending || draft.length + 9 > limit}
-          onClick={mention}
-        >
-          @Society <em>AI</em>
-        </button>
+        {agents.map((a) => (
+          <button
+            class="ask"
+            disabled={!!pending || !!detail}
+            onClick={() => mention(a.handle)}
+          >
+            {a.handle}
+          </button>
+        ))}
         <button aria-label="My profile" onClick={() => show(true)}>
           {me.name} · Profile
         </button>
@@ -308,9 +340,7 @@ function Chat({
           <section>
             <Society />
             <h2>Welcome, {me.name}!</h2>
-            <p>
-              Chat with residents or ask @Society about facilities and rules.
-            </p>
+            <p>Ask @Society about facilities or @Maintenance about repairs.</p>
             <button
               disabled={!!pending}
               onClick={() => {
@@ -396,11 +426,12 @@ function Chat({
             </button>
           </div>
         )}
-        {!detail && showSuggestion && (
-          <button class="suggest" onClick={mention}>
-            @Society · Society Sahayak
+        {multiple && <div role="alert">Mention one agent at a time.</div>}
+        {suggestions.map((a) => (
+          <button class="suggest" onClick={() => mention(a.handle)}>
+            {a.handle} · {a.name}
           </button>
-        )}
+        ))}
         {error && (
           <div role="alert">
             Delivery unconfirmed. Retry safely.{" "}
@@ -426,7 +457,7 @@ function Chat({
             aria-label="Message"
             maxLength={limit}
             placeholder={
-              detail ? "Add details to this request" : "Message or @Society"
+              detail ? "Add details to this request" : "Message or @agent"
             }
             value={draft}
             readOnly={!!pending}
@@ -438,14 +469,14 @@ function Chat({
               if (e.isComposing || e.shiftKey) return;
               if (
                 !detail &&
-                showSuggestion &&
+                suggestions.length > 0 &&
                 (e.key === "Tab" || e.key === "Enter") &&
                 !e.ctrlKey &&
                 !e.altKey &&
                 !e.metaKey
               ) {
                 e.preventDefault();
-                mention();
+                mention(suggestions[0].handle);
               } else if (e.key === "Enter") {
                 e.preventDefault();
                 send();
@@ -454,7 +485,7 @@ function Chat({
           />
           <button
             aria-label={error ? "Retry" : "Send"}
-            disabled={!draft.trim() || (!!pending && !error)}
+            disabled={multiple || !draft.trim() || (!!pending && !error)}
           >
             {error ? (
               "Retry"

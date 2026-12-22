@@ -570,3 +570,22 @@ form.notes {
 .notes [role="alert"] {
   color: #963521;
 }
+
+nav:has(.ask) {
+  gap: 4px;
+  padding-inline: 8px;
+}
+nav .ask {
+  padding-inline: 9px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+nav .ask:disabled {
+  opacity: 0.6;
+}
+nav .ask ~ button:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-inline: 6px;
+}

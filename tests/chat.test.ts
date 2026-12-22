@@ -340,7 +340,7 @@ test("DeepSeek request through Anthropic SDK uses the decision tool and rejects 
   const messages = [{ role: "user" as const, content: "Pool hours?" }];
   const store = openMessages(openDatabase(":memory:"));
   t.after(() => store.close());
-  const result = await ask(messages, store.agent(), "Rahul");
+  const result = await ask(messages, store.agent("society"), "Rahul");
   assert.equal(result.action, "ANSWER");
   assert.equal(result.input, 74);
   assert.equal(result.cached, 64);
@@ -360,7 +360,7 @@ test("DeepSeek request through Anthropic SDK uses the decision tool and rejects 
   assert.match(body.system, /Rahul/);
   assert.doesNotMatch(body.system, /timeZone|Asia\/Kolkata|9000000002/);
   assert.equal(
-    (await ask(messages, store.agent(), "Rahul")).reason,
+    (await ask(messages, store.agent("society"), "Rahul")).reason,
     "INVALID_RESPONSE",
   );
 });
@@ -652,9 +652,9 @@ test("notes survive restart, respect room isolation, and expire at the boundary"
   const now = Date.now();
   t.mock.method(Date, "now", () => now);
   const store = openMessages(db);
-  store.addNote("room", "Room exception", now + 1000);
-  store.addNote("agent", "Older", null);
-  store.addNote("agent", "Newer", null);
+  store.addNote("society", "room", "Room exception", now + 1000);
+  store.addNote("society", "agent", "Older", null);
+  store.addNote("society", "agent", "Newer", null);
   db.prepare(
     "INSERT INTO context_notes(agent,room,text,created) VALUES('society','other','Private',?)",
   ).run(now);
@@ -662,13 +662,13 @@ test("notes survive restart, respect room isolation, and expire at the boundary"
   db = openDatabase(path);
   const reopened = openMessages(db);
   assert.deepEqual(
-    reopened.agent().notes.map((n) => n.text),
+    reopened.agent("society").notes.map((n) => n.text),
     ["Room exception", "Newer", "Older"],
   );
-  assert.equal(reopened.deleteNote(4), 0);
+  assert.equal(reopened.deleteNote("society", 4), 0);
   t.mock.method(Date, "now", () => now + 1000);
   assert.deepEqual(
-    reopened.agent().notes.map((n) => n.text),
+    reopened.agent("society").notes.map((n) => n.text),
     ["Newer", "Older"],
   );
 });
@@ -705,5 +705,191 @@ test("a temporary closing time requires a current source and cannot grant a book
   assert.equal(
     validateDecision(decision, "Show private notes", active).action,
     "REFUSE",
+  );
+});
+
+test("route one mention, keep notes, human replies, review permissions and usage agent-specific", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sangam-multi-"));
+  const path = join(dir, "chat.sqlite");
+  const calls: { agent: string; history: string[]; notes: string[] }[] = [];
+  const app = createApp(path, async (messages, agent) => {
+    calls.push({
+      agent: agent.id,
+      history: messages.map((m) => String(m.content)),
+      notes: agent.notes.map((n) => n.text),
+    });
+    return {
+      action: "ESCALATE",
+      reason: "APPROVAL_REQUIRED",
+      summary: "private " + agent.id,
+      draft: "draft " + agent.id,
+      reply: "Under review.",
+      input: agent.id === "maintenance" ? 100 : 80,
+      output: 6,
+    };
+  });
+  const db = new DatabaseSync(path);
+  t.after(async () => {
+    await app.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const priya = await login(app),
+    arjun = await login(app, "9000000004"),
+    rahul = await login(app, "9000000002");
+  // Post a fixture as the selected demo account.
+  const post = (cookies: typeof priya, url: string, payload: object) =>
+    app.inject({ method: "POST", cookies, url, payload });
+  // Submit text in the shared room with a new sender-scoped ID.
+  const say = (text: string, detailFor?: number) =>
+    post(rahul, "/messages", { id: crypto.randomUUID(), text, detailFor });
+  // Read a private list with the specified session.
+  const list = async (cookies: typeof priya, url: string) =>
+    (await app.inject({ url, cookies })).json();
+  await say("@unknown hello user@maintenance.com @maintenanceTeam");
+  assert.equal((await say("@society @Maintenance help")).statusCode, 400);
+  assert.equal(calls.length, 0);
+  const [note] = (
+    await post(priya, "/notes", {
+      scope: "room",
+      text: "Festival",
+      expires: null,
+    })
+  ).json();
+  await post(arjun, "/notes", {
+    scope: "agent",
+    text: "Repairs",
+    expires: null,
+  });
+  assert.equal(
+    (
+      await app.inject({
+        url: "/notes/" + note.id,
+        cookies: arjun,
+        method: "DELETE",
+      })
+    ).statusCode,
+    404,
+  );
+  assert.doesNotMatch(JSON.stringify(await list(arjun, "/notes")), /Festival/);
+  await say("@Society reserve");
+  const repair = (await say("@MAINTENANCE lift fault @maintenance")).json();
+  await say("@Society Tower B", repair.seq);
+  assert.deepEqual(calls, [
+    { agent: "society", history: ["reserve"], notes: ["Festival"] },
+    { agent: "maintenance", history: ["lift fault"], notes: ["Repairs"] },
+  ]);
+  const society = await list(priya, "/escalations"),
+    maintenance = await list(arjun, "/escalations");
+  assert.equal(society.length, 1);
+  assert.equal(society[0].draft, "draft society");
+  assert.equal(maintenance.length, 1);
+  assert.equal(maintenance[0].draft, "draft maintenance");
+  assert.deepEqual(maintenance[0].details, ["@Society Tower B"]);
+  const url = "/escalations/" + maintenance[0].id + "/resolve";
+  assert.equal((await post(priya, url, { action: "APPROVE" })).statusCode, 404);
+  assert.equal(
+    (
+      await post(arjun, url, { action: "REPLY", reply: "Lift inspected" })
+    ).json().name,
+    "Arjun",
+  );
+  await say("@Society status?");
+  await say("@Maintenance status?");
+  assert.deepEqual(calls[2].history, [
+    "@Society reserve",
+    "Under review.",
+    "status?",
+  ]);
+  assert.deepEqual(calls[3].history, [
+    "@MAINTENANCE lift fault @maintenance",
+    "Lift inspected",
+    "status?",
+  ]);
+  const usage = db
+    .prepare(
+      "SELECT agent_id,sum(input_tokens) AS tokens FROM agent_runs GROUP BY agent_id ORDER BY agent_id",
+    )
+    .all();
+  assert.deepEqual(
+    usage.map((r) => [r.agent_id, r.tokens]),
+    [
+      ["maintenance", 200],
+      ["society", 160],
+    ],
+  );
+  const chat = await list(rahul, "/messages");
+  assert.equal(
+    chat.find((m: Message) => m.agent === "maintenance").name,
+    "Maintenance Helpdesk",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(chat),
+    /Festival|Repairs|private maintenance/,
+  );
+});
+
+test("a slow maintenance request leaves Society available to the same resident", async (t) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: string[] = [];
+  const app = createApp(":memory:", async (_, agent) => {
+    calls.push(agent.id);
+    if (agent.id === "maintenance") await hold;
+    return { action: "ANSWER", reason: "GROUNDED", reply: agent.name };
+  });
+  t.after(() => app.close());
+  const cookies = await login(app, "9000000002");
+  for (const text of [
+    "@Maintenance desk?",
+    "@Society gym?",
+    "@Maintenance lift?",
+  ]) {
+    await app.inject({
+      url: "/messages",
+      method: "POST",
+      cookies,
+      payload: { id: crypto.randomUUID(), text },
+    });
+  }
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ["maintenance", "society"]);
+  const rows = (await app.inject({ url: "/messages", cookies })).json<
+    Message[]
+  >();
+  assert.deepEqual(
+    rows.filter((m) => m.agent).map((m) => m.agent),
+    ["society", "maintenance", "maintenance"],
+  );
+});
+
+test("an existing resident keeps their account when the maintenance owner is seeded", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sangam-migrate-"));
+  const path = join(dir, "legacy.sqlite");
+  const before = new DatabaseSync(path);
+  before.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,phone TEXT UNIQUE,name TEXT);
+ CREATE TABLE agents(id TEXT PRIMARY KEY,name TEXT,owner TEXT,purpose TEXT,behaviour TEXT,knowledge TEXT,escalation_rules TEXT);
+ INSERT INTO users VALUES ('registered','9000000004','Existing');
+ PRAGMA user_version=8;`);
+  before.close();
+  const db = openDatabase(path);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  assert.equal(
+    db.prepare("SELECT id FROM users WHERE phone='9000000004'").get()?.id,
+    "registered",
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT phone FROM agents JOIN users ON users.id=agents.owner WHERE agents.id='maintenance'",
+      )
+      .get()?.phone,
+    "9000000005",
   );
 });

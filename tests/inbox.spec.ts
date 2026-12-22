@@ -151,3 +151,64 @@ test("owner adds and removes a room note at 360px", async ({ page }) => {
   await card.getByText("Delete").click();
   await expect(card).toHaveCount(0);
 });
+
+test("maintenance autocomplete, single-agent guard and owner-only updates at 360px", async ({
+  page,
+  browser,
+}) => {
+  const app = createApp(":memory:", async () => ({
+    action: "ESCALATE",
+    reason: "APPROVAL_REQUIRED",
+    summary: "Fault in Tower A",
+    reply: "Awaiting review.",
+    draft: "Which lift in Tower A?",
+    input: 100,
+    output: 20,
+  }));
+  await app.register(fastifyStatic, { root: resolve("dist") });
+  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  const manager = await browser.newPage({
+    viewport: { width: 360, height: 640 },
+  });
+  try {
+    await login(page, url);
+    await login(manager, url, "9000000004");
+    await expect(manager.getByText("Inbox 0")).toBeVisible();
+    const input = page.getByLabel("Message", { exact: true });
+    await input.fill("@");
+    await expect(page.locator(".suggest")).toHaveCount(2);
+    await input.fill("@Society @Maintenance help");
+    await expect(page.getByRole("alert")).toContainText("one agent");
+    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+    await page
+      .getByRole("button", { name: "@Maintenance", exact: true })
+      .click();
+    await expect(input).toHaveValue("@Maintenance help");
+    await input.fill("@ma");
+    await input.press("Tab");
+    await expect(input).toHaveValue("@Maintenance ");
+    await input.pressSequentially("Lift in Tower A stopped");
+    await page.screenshot({ path: "test-results/agents.png" });
+    await input.press("Enter");
+    await expect(page.locator(".agent")).toContainText("Maintenance Helpdesk");
+    await expect(manager.getByText("Inbox 1")).toBeVisible();
+    await expect(page.getByText("Inbox 0")).toBeVisible();
+    await manager.getByText("Inbox 1").click();
+    await expect(manager.getByText("Fault in Tower A")).toBeVisible();
+    await manager.getByRole("button", { name: "Notes" }).click();
+    await expect(
+      manager.getByText("Private notes · @Maintenance"),
+    ).toBeVisible();
+    await manager.getByRole("button", { name: /Pending/ }).click();
+    await manager.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByText(/Approved by Arjun/)).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(360);
+  } finally {
+    await manager.close();
+    await page.close();
+    app.server.closeAllConnections();
+    await app.close();
+  }
+});

@@ -334,7 +334,7 @@ function Chat({
       el.scrollTop += el.scrollHeight - anchor.current;
       anchor.current = 0;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
-  }, [messages, pending, inbox, settings]);
+  }, [messages, pending, inbox, settings, draft]);
   // Fetch the page preceding the oldest visible message.
   async function older() {
     try {
@@ -671,7 +671,11 @@ function Chat({
                   )}
                   {m.waiting && (m.event !== "SAY" || me.id === m.waiting) && (
                     <div class="waiting">
-                      {m.event === "SAY" ? "" : "Awaiting review "}
+                      {m.event === "SAY"
+                        ? ""
+                        : signal?.agents.some((a) => a.id === m.agent)
+                          ? "Waiting for you "
+                          : "Waiting for the owner "}
                       {me.id === m.waiting && (
                         <button
                           disabled={!!pending}
@@ -686,6 +690,11 @@ function Chat({
                             : "Add details"}
                         </button>
                       )}
+                      {takeable.has(m.seq) && (
+                        <button onClick={() => takeOver(m.replyTo!)}>
+                          Take over
+                        </button>
+                      )}
                     </div>
                   )}
                   {m.reviewer && (
@@ -697,7 +706,7 @@ function Chat({
                           : "✓ Human admin reply"}
                     </div>
                   )}
-                  {takeable.has(m.seq) && (
+                  {takeable.has(m.seq) && !m.waiting && (
                     <button
                       class="takeOver"
                       onClick={() => takeOver(m.replyTo!)}
@@ -735,9 +744,9 @@ function Chat({
             Chat reference · {room.id.slice(0, 8)}
           </div>
         )}
-        {!!agents.length && !detail && (
+        {!detail && (addressed.length > 0 || suggestions.length > 0) && (
           <div class="groupHint">
-            Mentioned agents can search this group’s messages.
+            Agents see recent messages and your past questions.
           </div>
         )}
         {closedDetail && (

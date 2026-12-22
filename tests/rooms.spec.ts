@@ -21,10 +21,10 @@ test("create a room, promote Priya, add her agent and revoke membership live", a
     await page.getByRole("button", { name: "Group info", exact: true }).click();
     await page.getByLabel("Member mobile number").fill("9000000001");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText("Make group admin")).toBeVisible();
+    await expect(page.getByText("Make admin")).toBeVisible();
     await page.screenshot({ path: "test-results/room-info.png" });
-    await page.getByText("Make group admin").click();
-    await expect(page.getByText("Make group admin")).toHaveCount(0);
+    await page.getByText("Make admin").click();
+    await expect(page.getByText("Make admin")).toHaveCount(0);
     await priya.getByRole("button", { name: "Chats", exact: true }).click();
     await expect(priya.getByText("Festival Committee")).toBeVisible();
     await priya.screenshot({ path: "test-results/room-list.png" });

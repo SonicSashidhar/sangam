@@ -246,34 +246,34 @@ function NoteEditor({
         : notes.length === 0
           ? "No active notes."
           : notes.map((n) => (
-              <article class="review" key={n.id}>
-                <strong>
-                  {n.scope === "room"
-                    ? personal
-                      ? "Private DM"
-                      : "This group"
-                    : n.scope === "user"
-                      ? "Only " + n.person
-                      : "All conversations"}
-                </strong>
-                <p>{n.text}</p>
-                <small>
-                  {n.expires
-                    ? "Expires " + date.format(n.expires) + " IST"
-                    : "No expiry"}
-                </small>
-                <div class="reviewActions">
-                  <button
-                    class="declined"
-                    disabled={busy}
-                    onClick={() => {
-                      if (confirm("Delete this note?"))
-                        void request("/notes/" + n.id, { method: "DELETE" });
-                    }}
-                  >
-                    Delete
-                  </button>
+              <article class="review noteRow" key={n.id}>
+                <div>
+                  <strong>
+                    {n.scope === "room"
+                      ? personal
+                        ? "Private DM"
+                        : "This group"
+                      : n.scope === "user"
+                        ? "Only " + n.person
+                        : "All conversations"}
+                  </strong>
+                  <p>{n.text}</p>
+                  <small>
+                    {n.expires
+                      ? "Expires " + date.format(n.expires) + " IST"
+                      : "No expiry"}
+                  </small>
                 </div>
+                <button
+                  class="danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm("Delete this note?"))
+                      void request("/notes/" + n.id, { method: "DELETE" });
+                  }}
+                >
+                  Delete
+                </button>
               </article>
             ))}
     </div>

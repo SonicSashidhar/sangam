@@ -1,3 +1,4 @@
+import { Icon } from "./chat-ui";
 import { Notes } from "./notes";
 import { useEffect, useState } from "preact/hooks";
 import {
@@ -62,7 +63,7 @@ export function Inbox({
     <main class="inbox">
       <header>
         <button onClick={back} aria-label="Back to chat">
-          ←
+          <Icon name="back" />
         </button>
         <div>
           <h1>Admin Inbox</h1>
@@ -351,10 +352,7 @@ function Card({
                   I checked the original draft against new details
                 </label>
               )}
-              <button disabled={busy} onClick={() => send({ action: "JOIN" })}>
-                Take over
-              </button>
-              <div class="reviewActions">
+              <div class="reviewActions decide">
                 <button
                   class="primary"
                   disabled={busy || !draft.trim() || checked !== r.revision}
@@ -367,6 +365,21 @@ function Card({
                   }
                 >
                   {edited ? "Approve & send" : "Approve"}
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    choose("REPLY");
+                    type("");
+                  }}
+                >
+                  Reply
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => send({ action: "JOIN" })}
+                >
+                  Take over
                 </button>
                 {r.reason === "APPROVAL_REQUIRED" && (
                   <button
@@ -382,15 +395,6 @@ function Card({
                     Decline
                   </button>
                 )}
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    choose("REPLY");
-                    type("");
-                  }}
-                >
-                  Reply
-                </button>
               </div>
             </>
           )}

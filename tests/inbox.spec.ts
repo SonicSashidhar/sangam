@@ -119,7 +119,7 @@ test("resident and owner see the full review loop at 360px", async ({
         .getByRole("textbox")
         .fill("@Society Can I book the clubhouse for Saturday?");
       await resident.getByRole("button", { name: "Send" }).click();
-      await expect(resident.getByText(/Awaiting review/)).toBeVisible();
+      await expect(resident.getByText("Waiting for the owner")).toBeVisible();
       await page.getByRole("button", { name: /Inbox 1/ }).click();
       await expect(page.getByText(/Rahul would like/)).toBeVisible();
       await expect(resident.getByText(/Rahul would like/)).toHaveCount(0);
@@ -137,7 +137,12 @@ test("resident and owner see the full review loop at 360px", async ({
       let text = "What time would you like to book?";
       const suggestion = page.getByLabel("Suggested reply");
       await expect(suggestion).toHaveValue(text);
-      await expect(page.locator(".reviewActions button")).toHaveCount(3);
+      await expect(page.locator(".reviewActions button")).toHaveText([
+        /^Approve/,
+        "Reply",
+        "Take over",
+        "Decline",
+      ]);
       if (action === "Approve & send") {
         await suggestion.fill(" ");
         await expect(page.getByRole("button", { name: action })).toBeDisabled();
@@ -166,7 +171,7 @@ test("resident and owner see the full review loop at 360px", async ({
         await page.getByRole("button", { name: "Send reply" }).click();
       }
       await expect(page.getByText("No pending requests.")).toBeVisible();
-      await expect(resident.getByText(/Awaiting review/)).toHaveCount(0);
+      await expect(resident.getByText("Waiting for the owner")).toHaveCount(0);
       const last = resident.locator("article").last();
       await expect(last).toContainText(text);
       await expect(last).toContainText(

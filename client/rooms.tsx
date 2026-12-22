@@ -343,7 +343,7 @@ export function RoomSettings({
     <main class="inbox rooms">
       <header>
         <button onClick={back} aria-label="Back to chat">
-          ←
+          <Icon name="back" />
         </button>
         <div>
           <h1>Group info</h1>
@@ -356,63 +356,41 @@ export function RoomSettings({
         </div>
       )}
       <div class="reviews">
-        {room.agents.length > 0 && (
-          <AgentButtons agents={room.directory} open={open} />
-        )}
-        {owner && (
-          <div class="review notes">
-            <form
-              key={room.name}
-              onSubmit={(e) => {
-                e.preventDefault();
-                void change(
-                  "rename",
-                  String(new FormData(e.currentTarget).get("name")),
-                );
-              }}
-            >
-              <label>
-                Group name
-                <input
-                  name="name"
-                  required
-                  maxLength={60}
-                  defaultValue={room.name}
-                />
-              </label>
-              <button disabled={busy}>Rename</button>
-            </form>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                if (
-                  await change("add", String(new FormData(form).get("phone")))
-                )
-                  form.reset();
-              }}
-            >
-              <label>
-                Member mobile number
-                <input
-                  name="phone"
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[6-9][0-9]{9}"
-                  required
-                  maxLength={10}
-                  placeholder="10 digits"
-                />
-              </label>
-              <button disabled={busy}>Add</button>
-            </form>
-            <small>New members can read earlier messages.</small>
-          </div>
-        )}
-        {owner && <ExternalInvite room={room} />}
         {info && (
           <>
             <h3>People · {info.members.length}</h3>
+            {owner && (
+              <div class="review notes">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const form = e.currentTarget;
+                    if (
+                      await change(
+                        "add",
+                        String(new FormData(form).get("phone")),
+                      )
+                    )
+                      form.reset();
+                  }}
+                >
+                  <label>
+                    Member mobile number
+                    <input
+                      name="phone"
+                      type="tel"
+                      inputMode="numeric"
+                      pattern="[6-9][0-9]{9}"
+                      required
+                      maxLength={10}
+                      placeholder="10 digits"
+                    />
+                  </label>
+                  <button disabled={busy}>Add</button>
+                </form>
+                <small>New members can read earlier messages.</small>
+              </div>
+            )}
             <div class="review">
               {info.members.map((person) => (
                 <div class="person" key={person.id}>
@@ -439,7 +417,7 @@ export function RoomSettings({
                           )
                         }
                       >
-                        Make group admin
+                        Make admin
                       </button>
                       <button
                         class="danger"
@@ -459,9 +437,14 @@ export function RoomSettings({
                 </div>
               ))}
             </div>
+            {owner && <ExternalInvite room={room} />}
             <h3>Agents · {info.agents.length}</h3>
             <div class="review">
-              {!info.agents.length && <small>No agents in this group.</small>}
+              <small>
+                {info.agents.length
+                  ? "Mention an agent to ask it something. It sees recent messages here and your earlier questions to it."
+                  : "No agents in this group."}
+              </small>
               {[
                 ...info.directory,
                 ...info.ownAgents.filter((a) => !info.agents.includes(a.id)),
@@ -505,6 +488,34 @@ export function RoomSettings({
                 </small>
               )}
             </div>
+            {room.agents.length > 0 && (
+              <AgentButtons agents={room.directory} open={open} />
+            )}
+            {owner && (
+              <div class="review notes">
+                <form
+                  key={room.name}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void change(
+                      "rename",
+                      String(new FormData(e.currentTarget).get("name")),
+                    );
+                  }}
+                >
+                  <label>
+                    Group name
+                    <input
+                      name="name"
+                      required
+                      maxLength={60}
+                      defaultValue={room.name}
+                    />
+                  </label>
+                  <button disabled={busy}>Rename</button>
+                </form>
+              </div>
+            )}
             <div class="reviewActions">
               {owner && (
                 <button

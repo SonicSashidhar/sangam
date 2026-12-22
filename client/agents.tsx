@@ -1,5 +1,6 @@
 import { useState, useEffect } from "preact/hooks";
 import type { AgentSummary } from "../src/chat";
+import { Icon } from "./chat-ui";
 import { submit } from "./invites";
 
 // Open one private thread per person and agent from a card, the directory or My agents.
@@ -138,7 +139,7 @@ export function MyAgents({
     <main class="inbox rooms">
       <header>
         <button aria-label="Back to chats" onClick={back}>
-          ←
+          <Icon name="back" />
         </button>
         <h1>My agents</h1>
       </header>
@@ -265,6 +266,7 @@ function Editor({
 }) {
   const path = "/agents/" + agent.id;
   const [config, set] = useState<Config>();
+  const [saved, keep] = useState("");
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   useEffect(() => {
@@ -273,18 +275,24 @@ function Editor({
         if (!r.ok) throw Error();
         const { handle, ...data } = await r.json();
         set(data);
+        keep(JSON.stringify(data));
       })
       .catch(() => fail("Couldn’t open agent settings."));
   }, []);
+  // Ask before leaving with edits that were never saved.
+  function leave() {
+    if (
+      !config ||
+      JSON.stringify(config) === saved ||
+      confirm("Discard your changes to " + agent.handle + "?")
+    )
+      finish();
+  }
   return (
     <main class="inbox rooms">
       <header>
-        <button
-          disabled={busy}
-          aria-label="Back to my agents"
-          onClick={() => finish()}
-        >
-          ←
+        <button disabled={busy} aria-label="Back to my agents" onClick={leave}>
+          <Icon name="back" />
         </button>
         <div>
           <h1>Configure agent</h1>
@@ -321,8 +329,9 @@ function Editor({
             </label>
             <label>
               Purpose
-              <input
+              <textarea
                 required
+                rows={2}
                 maxLength={400}
                 value={config.purpose}
                 onInput={(e) =>
@@ -397,6 +406,7 @@ function Editor({
                 </label>
                 <button
                   type="button"
+                  class="quiet danger"
                   onClick={() =>
                     set({
                       ...config,
@@ -411,6 +421,7 @@ function Editor({
             {config.faqs.length < 12 && (
               <button
                 type="button"
+                class="quiet"
                 onClick={() =>
                   set({
                     ...config,
@@ -422,9 +433,11 @@ function Editor({
               </button>
             )}
             {error && <p role="alert">{error}</p>}
-            <div class="reviewActions">
-              <button disabled={busy}>Save changes</button>
-              <button type="button" disabled={busy} onClick={() => finish()}>
+            <div class="reviewActions saveBar">
+              <button class="primary" disabled={busy}>
+                Save changes
+              </button>
+              <button type="button" disabled={busy} onClick={leave}>
                 Cancel
               </button>
             </div>

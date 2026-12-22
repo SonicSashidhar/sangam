@@ -91,7 +91,7 @@ Owners and direct recipients can start and send messages without a group. Other 
 ## Create a group with multiple admins
 
 1. Sign in as Rahul. Open **Chats → New group**. Name it Festival Committee and select **Create group**. A group can start without agents.
-2. Tap **Group info**. Add Priya by entering 9000000001 and tap **Make group admin** next to her name. Repeat for Arjun at 9000000004.
+2. Tap **Group info**. Add Priya by entering 9000000001 and tap **Make admin** next to her name. Repeat for Arjun at 9000000004.
 3. In Priya’s browser, open Chats and choose Festival Committee. Use **Refresh chats** if the list was already open. In **Group info**, choose **Add agent** to add @Society. Arjun can do the same with @Maintenance. Only the agent’s owner can add or remove it.
 4. Ask each agent a question. The inbox combines that agent’s reviews across groups and labels each with its origin. A review reply goes to the original group. Open **Inbox → Notes** from a group containing your agent to manage global or group-specific facts.
 

@@ -118,14 +118,14 @@ export function Account({
           {user
             ? "My profile"
             : step === "phone"
-              ? "Join the society chat"
+              ? "Welcome to Sangam"
               : step === "otp"
                 ? "Verify your number"
                 : "What’s your name?"}
         </h1>
         <p>
           {step === "phone"
-            ? "Sign in or create an account to chat with residents of Gulmohar Heights."
+            ? "Chat with your groups and their AI agents. New here? Your number creates your account."
             : step === "otp"
               ? "Use the demo code for +91 " + phone + "."
               : user

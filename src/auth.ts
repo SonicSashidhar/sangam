@@ -70,7 +70,7 @@ export function registerAuth(
     const path = req.routeOptions.url;
     if (
       !path ||
-      !/^\/(auth\/|users\/|messages$|events$|(?:escalations|rooms|notes)(?:\/|$))/.test(
+      !/^\/(auth\/|users\/|messages$|events$|(?:escalations|rooms|notes|direct|invites)(?:\/|$))/.test(
         path,
       )
     )

@@ -120,4 +120,10 @@ A promotion grants room management powers. Agent ownership stays with the origin
 
 New members see the full conversation. Room access is checked on the server for each request. Removal ends open streams. Reconnect cursors include the room and server epoch. Each client subscribes to its open room only. The room list refreshes on navigation or manual refresh to avoid maintaining background streams. Reviews are owner-wide with the room name shown on each card. Their destination comes from the original message.
 
-The v0.9 demo uses exact phone lookup for registered accounts. This discloses registration status to room owners. Use test data. Invite links are planned for v0.10.
+The v0.9 demo uses exact phone lookup for registered accounts. This discloses registration status to room owners. Use test data.
+
+## ADR 010 — Direct messages and recipient-bound invitations
+
+Direct chats reuse room history, paging and live delivery. A unique ordered pair of account IDs identifies one conversation in both directions. Both participants are members. The server disallows group actions in these chats and no agents are present. Exact mobile lookup also lets signed-in users determine whether a number is registered. Demo OTPs and plaintext local storage are only suitable for test data.
+
+An owner can invite a DM participant or supply a phone number before registration. A random token identifies an invitation for that group, owner and number. The app keeps the token in the URL fragment during login. The server verifies ownership and the recipient account before disclosing the group name and again on acceptance. Accepting consumes outstanding links for that number in the group. Stepping down invalidates that owner's links. Revocation leaves existing members in place.

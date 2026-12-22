@@ -1,4 +1,5 @@
 import { deepseek, validateDecision } from "../src/society.ts";
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { openDatabase } from "../src/database.ts";
 import { openMessages } from "../src/messages.ts";
@@ -1029,4 +1030,128 @@ test("a shared agent keeps history, notes and review delivery scoped by room", a
     (await post(room, { action: "removeAgent", value: "society" })).statusCode,
     200,
   );
+});
+
+test("direct messages are private, fixed pairs and cannot invoke agents", async (t) => {
+  let calls = 0;
+  const app = createApp(":memory:", async () => {
+    calls++;
+    throw Error("Unexpected model call");
+  });
+  t.after(() => app.close());
+  const priya = await login(app),
+    rahul = await login(app, "9000000002"),
+    arjun = await login(app, "9000000004");
+  // Make authenticated requests as each participant without sharing sessions.
+  const post = (cookies: typeof priya, url: string, payload: object) =>
+    app.inject({ method: "POST", cookies, url, payload });
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/direct",
+        payload: { phone: "9000000001" },
+      })
+    ).statusCode,
+    401,
+  );
+  assert.equal(
+    (await post(priya, "/direct", { phone: "9000000001" })).statusCode,
+    400,
+  );
+  assert.equal(
+    (await post(priya, "/direct", { phone: "9000000088" })).statusCode,
+    404,
+  );
+  const { id } = (await post(priya, "/direct", { phone: "9000000002" })).json();
+  assert.ok(id);
+  assert.equal(
+    (await post(rahul, "/direct", { phone: "9000000001" })).json().id,
+    id,
+  );
+  const url = "/messages?room=" + id;
+  const msg = { text: "@Society private test", id: crypto.randomUUID() };
+  assert.equal((await post(priya, url, msg)).statusCode, 201);
+  assert.equal(calls, 0);
+  assert.match(
+    (await app.inject({ url, cookies: rahul })).body,
+    /private test/,
+  );
+  assert.doesNotMatch(
+    (await app.inject({ url: "/rooms", cookies: arjun })).body,
+    /private test/,
+  );
+  for (const path of [url, "/rooms/" + id, "/events?room=" + id])
+    assert.equal(
+      (await app.inject({ url: path, cookies: arjun })).statusCode,
+      403,
+    );
+  assert.equal((await post(arjun, url, msg)).statusCode, 403);
+  for (const action of ["add", "leave", "promote", "addAgent", "rename"])
+    assert.equal(
+      (await post(priya, "/rooms/" + id, { action, value: "9000000004" }))
+        .statusCode,
+      403,
+    );
+  assert.equal(
+    (await post(priya, "/invites", { room: id, phone: "9000000004" }))
+      .statusCode,
+    403,
+  );
+});
+
+test("only an owner can issue invitations and only the intended account can accept once", async (t) => {
+  const app = createApp();
+  t.after(() => app.close());
+  const owner = await login(app),
+    member = await login(app, "9000000002"),
+    other = await login(app, "9000000004");
+  // Send the requested invite action in the selected browser session.
+  const post = (cookies: typeof owner, url: string, payload: object = {}) =>
+    app.inject({ method: "POST", cookies, url, payload });
+  const room = (await post(owner, "/rooms", { name: "Festival" })).json().id;
+  const direct = (await post(owner, "/direct", { phone: "9000000002" })).json()
+    .id;
+  const link =
+    "/invites/" +
+    (await post(owner, "/invites", { room, direct })).json().token;
+  assert.equal((await app.inject(link)).statusCode, 401);
+  const card = {
+    id: crypto.randomUUID(),
+    text: "http://localhost/#/join/" + link.split("/").at(-1),
+  };
+  const chat = "/messages?room=" + direct;
+  assert.equal((await post(member, chat, card)).statusCode, 403);
+  assert.equal((await post(owner, "/messages", card)).statusCode, 403);
+  assert.equal((await post(owner, chat, card)).statusCode, 201);
+  assert.equal((await post(other, link)).statusCode, 404);
+  assert.equal(
+    (await app.inject({ url: link, cookies: member })).json().name,
+    "Festival",
+  );
+  assert.equal(
+    (await app.inject({ url: "/rooms/" + room, cookies: member })).statusCode,
+    403,
+  );
+  assert.equal((await post(member, link, { role: "owner" })).json().id, room);
+  assert.equal((await post(member, link)).statusCode, 404);
+  assert.equal((await post(owner, chat, card)).statusCode, 200);
+  assert.equal(
+    (await post(member, "/invites", { room, phone: "9000000004" })).statusCode,
+    403,
+  );
+  const revoke = { action: "revokeInvites" };
+  const newLink =
+    "/invites/" +
+    (await post(owner, "/invites", { room, phone: "9000000004" })).json().token;
+  assert.equal((await post(member, "/rooms/" + room, revoke)).statusCode, 403);
+  assert.equal((await post(owner, "/rooms/" + room, revoke)).statusCode, 200);
+  assert.equal((await post(other, newLink)).statusCode, 404);
+  const next =
+    "/invites/" +
+    (await post(owner, "/invites", { room, phone: "9000000004" })).json().token;
+  assert.notEqual(newLink, next);
+  await post(owner, "/rooms/" + room, { action: "promote", value: "demo-2" });
+  await post(owner, "/rooms/" + room, { action: "stepDown" });
+  assert.equal((await post(other, next)).statusCode, 404);
 });

@@ -693,3 +693,76 @@ nav .ask ~ button:last-child {
   margin: 16px 0 8px;
   font-size: 16px;
 }
+.roomTitle h1 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.directInvite {
+  position: relative;
+  flex-shrink: 0;
+}
+.directInvite button {
+  max-width: 100%;
+}
+.directInvite .picker button {
+  white-space: normal;
+}
+.directInvite > button:disabled {
+  opacity: 0.55;
+}
+.directInvite > button,
+.openInvite,
+.wa {
+  background: #e1f3e9;
+  color: #145342;
+  border-radius: 16px;
+  font-weight: 600;
+}
+.openInvite,
+.wa {
+  display: block;
+  padding: 12px;
+  margin-top: 6px;
+  font-size: 14px;
+  text-align: center;
+}
+.picker {
+  display: block;
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 0;
+  width: min(295px, 85vw);
+  max-height: 45vh;
+  overflow: auto;
+  background: white;
+  box-shadow: 0 5px 18px #163e3529;
+  padding: 8px;
+  border-radius: 16px;
+}
+.picker button {
+  display: block;
+  overflow-wrap: anywhere;
+  text-align: left;
+  width: 100%;
+}
+.picker button:hover {
+  background: #e1f3e9;
+}
+.picker p {
+  margin: 6px 10px;
+}
+.rooms summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.rooms details[open] summary {
+  margin-bottom: 10px;
+}
+.rooms .danger {
+  color: #963521;
+}
+.rooms details .reviewActions {
+  align-items: center;
+}

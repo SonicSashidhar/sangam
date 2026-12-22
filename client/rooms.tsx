@@ -1,17 +1,6 @@
 import { useState, useEffect } from "preact/hooks";
+import { ExternalInvite, submit } from "./invites";
 import { agents, type Room, type RoomInfo, type User } from "../src/chat";
-
-// Submit a room change and keep the server's permission feedback visible.
-async function submit(path: string, body: object) {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const result = await res.json();
-  if (!res.ok) throw Error(result.error || "Couldn’t update the room.");
-  return result;
-}
 
 // Let residents switch conversations or create an empty room they own.
 export function RoomList({
@@ -27,7 +16,8 @@ export function RoomList({
   profile: () => void;
   me: User;
 }) {
-  const [creating, create] = useState(false);
+  const [creating, create] = useState<"group" | "dm" | null>(null);
+  const dm = creating === "dm";
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
   return (
@@ -42,23 +32,41 @@ export function RoomList({
         </button>
       </header>
       <nav>
-        <button onClick={() => create(!creating)}>
-          {creating ? "Cancel" : "+ New room"}
+        <button
+          onClick={() => {
+            fail("");
+            create(creating === "group" ? null : "group");
+          }}
+        >
+          {creating === "group" ? "Cancel" : "+ New room"}
+        </button>
+        <button
+          onClick={() => {
+            fail("");
+            create(dm ? null : "dm");
+          }}
+        >
+          {dm ? "Cancel" : "New DM"}
         </button>
         <button onClick={refresh}>Refresh</button>
       </nav>
       <div class="reviews">
         {creating && (
           <form
+            key={creating}
             class="review notes"
             onSubmit={async (e) => {
               e.preventDefault();
               wait(true);
               fail("");
               try {
-                const result = await submit("/rooms", {
-                  name: new FormData(e.currentTarget).get("name"),
-                });
+                const result = dm
+                  ? await submit("/direct", {
+                      phone: new FormData(e.currentTarget).get("phone"),
+                    })
+                  : await submit("/rooms", {
+                      name: new FormData(e.currentTarget).get("name"),
+                    });
                 open(result.id);
               } catch (err) {
                 fail((err as Error).message);
@@ -67,43 +75,74 @@ export function RoomList({
               }
             }}
           >
-            <label>
-              Room name
-              <input
-                name="name"
-                required
-                maxLength={60}
-                placeholder="Festival Committee"
-                autoFocus
-              />
-            </label>
-            <small>
-              You’ll be the first owner. Tap the room name to add people and
-              agents.
-            </small>
+            {dm ? (
+              <>
+                <label>
+                  Recipient mobile number
+                  <input
+                    name="phone"
+                    type="tel"
+                    pattern="[6-9][0-9]{9}"
+                    required
+                    maxLength={10}
+                    placeholder="10 digits"
+                    autoFocus
+                  />
+                </label>
+                <small>
+                  Start a private chat with another registered user.
+                </small>
+              </>
+            ) : (
+              <>
+                <label>
+                  Room name
+                  <input
+                    name="name"
+                    required
+                    maxLength={60}
+                    placeholder="Festival Committee"
+                    autoFocus
+                  />
+                </label>
+                <small>
+                  You’ll be the first owner. Tap the room name to add people and
+                  agents.
+                </small>
+              </>
+            )}
             {error && <p role="alert">{error}</p>}
             <div class="reviewActions">
               <button disabled={busy} class="primary">
-                Create room
+                {dm ? "Start chat" : "Create room"}
               </button>
             </div>
           </form>
         )}
         {!rooms.length && !creating && (
           <p>
-            No rooms yet. Create one or ask a room owner to add your registered
-            mobile number.
+            No rooms yet. Start a DM, create a group, or open an invitation.
           </p>
         )}
         {rooms.map((r) => (
           <button class="review roomRow" key={r.id} onClick={() => open(r.id)}>
             <strong>{r.name}</strong>
             <small>
-              {r.role === "owner" ? "Owner" : "Member"} · {r.people}{" "}
-              {r.people === 1 ? "person" : "people"} · {r.agents.length}{" "}
-              {r.agents.length === 1 ? "agent" : "agents"}
+              {r.direct ? (
+                "Direct message"
+              ) : (
+                <>
+                  {r.role === "owner" ? "Owner" : "Member"} · {r.people}{" "}
+                  {r.people === 1 ? "person" : "people"} · {r.agents.length}{" "}
+                  {r.agents.length === 1 ? "agent" : "agents"}
+                </>
+              )}
             </small>
-            <span>{r.last || "No messages yet"}</span>
+            <span>
+              {r.last?.includes("#/join/")
+                ? "Group invitation"
+                : r.last || "No messages yet"}
+            </span>
           </button>
         ))}
       </div>
@@ -228,6 +267,7 @@ export function RoomSettings({
             <small>New members can read earlier messages.</small>
           </div>
         )}
+        {owner && <ExternalInvite room={room} />}
         {info && (
           <>
             <h3>People · {info.members.length}</h3>

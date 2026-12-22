@@ -1,4 +1,4 @@
-# Sangam · v0.9
+# Sangam · v0.10
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -24,6 +24,15 @@ Send a message in one window and reply from the other. Enter sends and Shift+Ent
 **Local demo only.** No SMS is sent. Anyone with the demo code can access any registered number. Use synthetic numbers and avoid personal information. New accounts start without rooms. Existing demo users share Gulmohar Heights. Joining a room grants access to its full history.
 
 The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobile testing. Set PORT in the shell to change the port. The example env file documents the default.
+
+## Direct messages and group invitations
+
+1. Sign in as Rahul and create a room called Book Club. Go back to **Rooms → New DM**. Enter Priya’s registered number, 9000000001, and select **Start chat**. You can message any other registered account by exact number, even without a shared group.
+2. In the DM, clear the composer, select **Invite to group → Book Club**, then press **Send**. Only groups you own appear. If the other person is already in the group, no invite is issued.
+3. In Priya’s browser, open **Rooms** and select Rahul’s direct message. Refresh the list if it was already open. Choose **View invitation → Join group**. The preview confirms the group and inviter before granting access to earlier messages.
+4. For someone without an account, use **Room info → Invite by link**. Enter their mobile number, choose **Get link**, then copy the link or open the WhatsApp share screen. The recipient must register with that number. The local server’s links work only on this machine.
+
+Each link is tied to one number. It stops working after acceptance, owner departure or step-down, or **Revoke all links**. Revocation affects all outstanding links for that group. There is no timed expiry. Only the two participants can open a DM. Agents cannot participate in these chats. To ask an agent, mention it in a group where it has been added.
 
 ## Create a room with co-owners
 
@@ -128,6 +137,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, private chats, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts. Invite links and WhatsApp sharing are planned for v0.10.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, agent DMs, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

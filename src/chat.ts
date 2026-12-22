@@ -64,6 +64,7 @@ export function targets(text: string) {
 
 export const demoRoom = "sharma-general-store";
 export type Room = {
+  direct: boolean;
   id: string;
   name: string;
   role: "owner" | "member";

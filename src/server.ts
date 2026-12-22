@@ -45,7 +45,7 @@ if (process.argv.includes("--production")) {
   await app.register(import("@fastify/middie"));
   // Route API requests to Fastify and development assets to Vite.
   app.use((req, res, next) =>
-    /^\/(messages|events|rooms(?:\/[^/?]+)?|notes(?:\/\d+)?|escalations(?:\/\d+\/resolve)?|auth\/[^\/]+|users\/me)(\?|$)/.test(
+    /^\/(messages|events|direct|invites(?:\/[^/?]+)?|rooms(?:\/[^/?]+)?|notes(?:\/\d+)?|escalations(?:\/\d+\/resolve)?|auth\/[^\/]+|users\/me)(\?|$)/.test(
       req.url || "",
     )
       ? next()

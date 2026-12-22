@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10 — Direct messages and owner invitations
+
+- Start or reopen a two-person conversation by registered mobile number. Group settings and agent calls are disabled in DMs.
+- Invite someone from a DM or generate a link for their number in Room info. Copy it or open the WhatsApp share screen.
+- Preview a group after sign-in and join as a member. Enforce ownership, recipient checks and revocation on the server.
+
 ## v0.9 — Rooms and co-owners
 
 - Create, rename and switch rooms. Add registered members by mobile number and promote them to co-owners.

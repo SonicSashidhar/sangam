@@ -15,6 +15,121 @@ export function registerRooms(
   function role(room: string, user: string) {
     return roleQuery.get(room, user)?.role as Room["role"] | undefined;
   }
+  // A direct chat always has exactly two participants and no group controls.
+  function peer(room: string, user: string) {
+    return db
+      .prepare(
+        "SELECT u.id,u.phone FROM direct_chats d JOIN users u ON u.id=CASE WHEN d.first_id=? THEN d.second_id ELSE d.first_id END WHERE d.room=? AND ? IN (d.first_id,d.second_id)",
+      )
+      .get(user, room, user);
+  }
+  // Reopening a conversation from either account returns the same message history.
+  app.post<{ Body: { phone: string } }>("/direct", async (req, reply) => {
+    const phone = req.body?.phone;
+    const user = req.account!.id;
+    if (typeof phone !== "string" || !/^[6-9]\d{9}$/.test(phone))
+      return reply.code(400).send({ error: "Enter a 10-digit mobile number." });
+    const other = db
+      .prepare("SELECT id FROM users WHERE phone=?")
+      .get(phone)?.id;
+    if (typeof other !== "string")
+      return reply
+        .code(404)
+        .send({ error: "No registered account for that number." });
+    if (other === user)
+      return reply.code(400).send({ error: "Choose another person." });
+    const [a, b] = [user, other].sort();
+    const existing = db
+      .prepare(
+        "SELECT room AS id FROM direct_chats WHERE first_id=? AND second_id=?",
+      )
+      .get(a, b);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("INSERT INTO rooms VALUES(?,'Direct message',?)").run(
+        id,
+        Date.now(),
+      );
+      db.prepare("INSERT INTO direct_chats VALUES(?,?,?)").run(id, a, b);
+      db.prepare(
+        "INSERT INTO memberships VALUES(?,?,'member'),(?,?,'member')",
+      ).run(id, a, id, b);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return reply.code(201).send({ id });
+  });
+  // Resolve the DM recipient on the server or accept a phone for an external invitation.
+  app.post<{ Body: { room: string; direct?: string; phone?: string } }>(
+    "/invites",
+    async (req, reply) => {
+      const owner = req.account!.id;
+      const { room, direct, phone } = req.body ?? {};
+      if (typeof room !== "string" || role(room, owner) !== "owner")
+        return reply
+          .code(403)
+          .send({ error: "Only room owners can invite people." });
+      const recipient =
+        typeof direct === "string" ? peer(direct, owner)?.phone : phone;
+      if (typeof recipient !== "string" || !/^[6-9]\d{9}$/.test(recipient))
+        return reply.code(400).send({ error: "Choose a recipient." });
+      const id = db
+        .prepare("SELECT id FROM users WHERE phone=?")
+        .get(recipient)?.id;
+      if (typeof id === "string" && role(room, id))
+        return reply.code(409).send({ error: "Already in this group." });
+      return db
+        .prepare(
+          `INSERT INTO invites VALUES(?,?,?,?) ON CONFLICT(room,owner,phone) DO UPDATE SET phone=excluded.phone RETURNING token`,
+        )
+        .get(crypto.randomUUID(), room, owner, recipient);
+    },
+  );
+  // A forwarded link cannot disclose a group or admit a different signed-in account.
+  const preview =
+    db.prepare(`SELECT r.id,r.name,u.name AS inviter FROM invites i JOIN rooms r ON r.id=i.room JOIN users u ON u.id=i.owner
+    JOIN memberships m ON m.room=r.id AND m.user=i.owner AND m.role='owner' WHERE i.token=? AND i.phone=?`);
+  type Link = { Params: { token: string } };
+  app.get<Link>("/invites/:token", async (req, reply) => {
+    const row = preview.get(req.params.token, req.account!.phone);
+    return (
+      row ??
+      reply.code(404).send({
+        error: "This invite is unavailable or belongs to another account.",
+      })
+    );
+  });
+  // Require explicit acceptance and consume all invitations for this person and room.
+  app.post<Link>("/invites/:token", async (req, reply) => {
+    const { id, phone } = req.account!;
+    const row = preview.get(req.params.token, phone);
+    if (!row)
+      return reply.code(404).send({
+        error: "This invite is unavailable or belongs to another account.",
+      });
+    const room = String(row.id);
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("INSERT OR IGNORE INTO memberships VALUES(?,?,'member')").run(
+        room,
+        id,
+      );
+      db.prepare("DELETE FROM invites WHERE room=? AND phone=?").run(
+        room,
+        phone,
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    changed(room);
+    return { id: room };
+  });
   // Restrict routing to agents actually present in this room.
   function hasAgent(room: string, agent: AgentId) {
     return !!db
@@ -48,15 +163,19 @@ export function registerRooms(
   app.get("/rooms", async (req) =>
     db
       .prepare(
-        `SELECT r.id,r.name,m.role,
+        `SELECT r.id,coalesce(peer.name,r.name) AS name,d.room IS NOT NULL AS direct,m.role,
    (SELECT count(*) FROM memberships WHERE room=r.id) AS people,
    (SELECT json_group_array(agent) FROM room_agents WHERE room=r.id) AS agents,
    (SELECT substr(text,1,90) FROM messages WHERE room=r.id ORDER BY seq DESC LIMIT 1) AS last
-   FROM rooms r JOIN memberships m ON m.room=r.id WHERE m.user=?
+   FROM rooms r JOIN memberships m ON m.room=r.id LEFT JOIN direct_chats d ON d.room=r.id LEFT JOIN users peer ON peer.id=CASE WHEN d.first_id=m.user THEN d.second_id ELSE d.first_id END WHERE m.user=?
    ORDER BY coalesce((SELECT time FROM messages WHERE room=r.id ORDER BY seq DESC LIMIT 1),r.created) DESC`,
       )
       .all(req.account!.id)
-      .map((row) => ({ ...row, agents: JSON.parse(String(row.agents)) })),
+      .map((row) => ({
+        ...row,
+        direct: !!row.direct,
+        agents: JSON.parse(String(row.agents)),
+      })),
   );
   // Create the room and its first owner atomically.
   app.post<{ Body: { name: string } }>("/rooms", async (req, reply) => {
@@ -95,10 +214,17 @@ export function registerRooms(
       user = req.account!.id;
     const { action, value } = req.body ?? {};
     const current = role(room, user);
+    if (peer(room, user))
+      return reply
+        .code(403)
+        .send({ error: "Direct chat participants are fixed." });
     if (!current || (current !== "owner" && action !== "leave"))
       return reply.code(403).send({ error: "Only room owners can do that." });
     const target = typeof value === "string" ? value : "";
-    if (action === "rename") {
+    if (action === "revokeInvites") {
+      db.prepare("DELETE FROM invites WHERE room=?").run(room);
+      return { ok: true };
+    } else if (action === "rename") {
       const name = nameOf(target);
       if (!name)
         return reply.code(400).send({ error: "Enter a valid room name." });
@@ -121,6 +247,10 @@ export function registerRooms(
           .run(room, account.id).changes
       )
         return reply.code(409).send({ error: "Already in this room." });
+      db.prepare("DELETE FROM invites WHERE room=? AND phone=?").run(
+        room,
+        target,
+      );
     } else if (action === "promote" || action === "remove") {
       if (role(room, target) !== "member")
         return reply.code(403).send({ error: "Select a current member." });
@@ -183,6 +313,11 @@ export function registerRooms(
         db.prepare(
           "DELETE FROM room_agents WHERE room=? AND agent IN (SELECT id FROM agents WHERE owner=? AND (?<>'removeAgent' OR id=?))",
         ).run(room, user, action, target);
+        if (action !== "removeAgent")
+          db.prepare("DELETE FROM invites WHERE room=? AND owner=?").run(
+            room,
+            user,
+          );
         if (action === "leave")
           db.prepare("DELETE FROM memberships WHERE room=? AND user=?").run(
             room,
@@ -201,5 +336,16 @@ export function registerRooms(
     changed(room);
     return { ok: true };
   });
-  return { role, hasAgent };
+  // A pasted invite must still belong to the sender and match this DM's recipient.
+  function canShare(room: string, sender: string, token: string) {
+    const recipient = peer(room, sender);
+    if (!recipient) return false;
+    return !!db
+      .prepare(
+        `SELECT 1 FROM invites i JOIN memberships m ON m.room=i.room AND m.user=i.owner
+      WHERE i.token=? AND i.owner=? AND i.phone=? AND m.role='owner'`,
+      )
+      .get(token, sender, recipient.phone);
+  }
+  return { role, hasAgent, canShare };
 }

@@ -1,4 +1,5 @@
 import { RoomList, RoomSettings } from "./rooms";
+import { DirectInvite, MessageText, JoinInvite } from "./invites";
 import { Inbox } from "./inbox";
 import { Account, useAccount } from "./account";
 import { render } from "preact";
@@ -109,6 +110,15 @@ type Session = {
 function Workspace(props: Session) {
   const { me, change } = props;
   const storage = "room:" + me.id;
+  // Handle invitation links opened directly or from an existing DM.
+  const readToken = () =>
+    location.hash.match(/^#\/join\/([a-f0-9-]{36})$/)?.[1];
+  const [invite, preview] = useState(readToken);
+  useEffect(() => {
+    const update = () => preview(readToken());
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
   const [selected, select] = useState(
     sessionStorage.getItem(storage) ?? demoRoom,
   );
@@ -152,6 +162,18 @@ function Workspace(props: Session) {
       </main>
     );
   if (!rooms) return <main class="account">Opening rooms…</main>;
+  if (invite)
+    return (
+      <JoinInvite
+        key={invite}
+        token={invite}
+        done={(id) => {
+          history.replaceState(null, "", location.pathname + location.search);
+          preview(undefined);
+          if (id) open(id);
+        }}
+      />
+    );
   const room = rooms.find((r) => r.id === selected);
   if (!room) {
     if (profile)
@@ -180,6 +202,7 @@ function Workspace(props: Session) {
       {...props}
       key={room.id}
       room={room}
+      owned={rooms.filter((r) => r.role === "owner")}
       reload={reload}
       home={() => open("")}
     />
@@ -191,9 +214,15 @@ function Chat({
   change,
   refresh,
   room,
+  owned,
   reload,
   home,
-}: Session & { room: Room; reload: () => void; home: () => void }) {
+}: Session & {
+  room: Room;
+  owned: Room[];
+  reload: () => void;
+  home: () => void;
+}) {
   const agents = directory.filter((a) => room.agents.includes(a.id));
   const suffix =
     room.id === demoRoom ? "" : "?room=" + encodeURIComponent(room.id);
@@ -201,6 +230,7 @@ function Chat({
   const [signal, signalInbox] = useState<InboxSignal>();
   const [inbox, openInbox] = useState(false);
   const [closedDetail, markClosed] = useState(false);
+  const [inviteError, reportInvite] = useState("");
   const [detail, attach] = useState<Message | null>(null);
   const [profile, show] = useState(false);
   const [messages, set] = useState<Message[]>([]);
@@ -244,6 +274,7 @@ function Chat({
     stream.addEventListener("rename", (e) => {
       const { id, name } = JSON.parse(e.data);
       if (id === me.id) change({ ...me, name });
+      else if (room.direct) reload();
       set((prev) => prev.map((m) => (m.sender === id ? { ...m, name } : m)));
     });
     // Replace local history when the server sends a fresh snapshot.
@@ -342,6 +373,7 @@ function Chat({
     };
     markClosed(false);
     busy(m);
+    reportInvite("");
     fail(false);
     follow.current = true;
     try {
@@ -353,6 +385,13 @@ function Chat({
       });
       if (res.status === 401) {
         change(null);
+        return;
+      }
+      if (res.status === 403 && m.text.includes("#/join/")) {
+        busy(null);
+        reportInvite(
+          "Only an owner can send an active invite in the intended recipient’s DM.",
+        );
         return;
       }
       if (res.status === 409 && m.detailFor) {
@@ -413,16 +452,24 @@ function Chat({
         </button>
         <div class="roomTitle">
           <h1>
-            <button onClick={() => manage(true)} title="Room info">
-              {room.name}
-            </button>
+            {room.direct ? (
+              room.name
+            ) : (
+              <button onClick={() => manage(true)} title="Room info">
+                {room.name}
+              </button>
+            )}
           </h1>
           <small>
             <i class={state === "Connected" ? "live" : ""} />
             <span>{state}</span> ·{" "}
-            <button class="infoLink" onClick={() => manage(true)}>
-              Room info
-            </button>
+            {room.direct ? (
+              "Direct message"
+            ) : (
+              <button class="infoLink" onClick={() => manage(true)}>
+                Room info
+              </button>
+            )}
           </small>
         </div>
         {signal && (
@@ -436,6 +483,17 @@ function Chat({
         )}
       </header>
       <nav>
+        {room.direct && (
+          <DirectInvite
+            groups={owned}
+            direct={room.id}
+            disabled={!!pending || !!draft.trim()}
+            prepare={(text) => {
+              type((existing) => (existing.trim() ? existing : text));
+              input.current?.focus();
+            }}
+          />
+        )}
         {agents.map((a) => (
           <button
             class="ask"
@@ -468,20 +526,26 @@ function Chat({
         {!messages.length && (
           <section>
             <Society />
-            <h2>Welcome, {me.name}!</h2>
+            <h2>
+              {room.direct
+                ? "Start a conversation"
+                : "Welcome, " + me.name + "!"}
+            </h2>
             <p>
-              {agents.length
-                ? "Chat with members or ask " +
-                  agents.map((a) => a.handle).join(" or ") +
-                  "."
-                : room.role === "owner"
-                  ? "Open Room info to add people and agents."
-                  : "Say hello to your room."}
+              {room.direct
+                ? "Only the two of you can see this chat."
+                : agents.length
+                  ? "Chat with members or ask " +
+                    agents.map((a) => a.handle).join(" or ") +
+                    "."
+                  : room.role === "owner"
+                    ? "Open Room info to add people and agents."
+                    : "Say hello to your room."}
             </p>
             <button
               disabled={!!pending}
               onClick={() => {
-                type("Hello everyone!");
+                type(room.direct ? "Hello!" : "Hello everyone!");
                 input.current?.focus();
               }}
             >
@@ -516,7 +580,7 @@ function Chat({
                       "Earlier question"}
                   </div>
                 )}
-                {m.text}
+                <MessageText text={m.text} />
                 {m.waiting && (
                   <div class="waiting">
                     Awaiting review{" "}
@@ -563,6 +627,7 @@ function Chat({
             </button>
           </div>
         )}
+        {inviteError && <div role="alert">{inviteError}</div>}
         {multiple && <div role="alert">Mention one agent at a time.</div>}
         {suggestions.map((a) => (
           <button class="suggest" onClick={() => mention(a.handle)}>
@@ -605,6 +670,7 @@ function Chat({
             onInput={(e) => {
               markClosed(false);
               type(e.currentTarget.value);
+              reportInvite("");
             }}
             onKeyDown={(e) => {
               if (e.isComposing || e.shiftKey) return;

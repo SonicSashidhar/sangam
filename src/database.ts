@@ -8,7 +8,15 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 10) return db;
+  if (version === 11) return db;
+  // Keep one immutable conversation per pair and bind each invite to one recipient.
+  function addDirectChats() {
+    db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE direct_chats(room TEXT PRIMARY KEY REFERENCES rooms(id), first_id TEXT NOT NULL REFERENCES users(id),second_id TEXT NOT NULL REFERENCES users(id),CHECK(first_id<second_id),UNIQUE(first_id,second_id)) STRICT;
+    CREATE TABLE invites(token TEXT PRIMARY KEY,room TEXT NOT NULL REFERENCES rooms(id),owner TEXT NOT NULL REFERENCES users(id),phone TEXT NOT NULL, UNIQUE(room,owner,phone)) STRICT;
+    PRAGMA user_version=11; COMMIT;`);
+    return db;
+  }
   // Preserve the original chat and make the existing agent owners room owners.
   function addRooms() {
     db.exec(`BEGIN IMMEDIATE;
@@ -22,7 +30,7 @@ export function openDatabase(path: string) {
       CASE WHEN id IN (SELECT owner FROM agents) THEN 'owner' ELSE 'member' END FROM users;
     INSERT INTO room_agents SELECT 'sharma-general-store',id FROM agents;
     PRAGMA user_version=10; COMMIT;`);
-    return db;
+    return addDirectChats();
   }
   // Seed a separate maintenance owner without granting privileges to an existing phone.
   function addMaintenance() {
@@ -57,6 +65,7 @@ export function openDatabase(path: string) {
     return addMaintenance();
   }
   try {
+    if (version === 10) return addDirectChats();
     if (version === 9) return addRooms();
     if (version === 8) return addMaintenance();
     if (version === 7) return addNotes();

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.15.0 — Clearer existing screens
+
+- One header and tab style on every screen. Approve comes first on review cards.
+- Requests say who they are waiting for: the owner, or you.
+- Agent settings keep Save in reach and ask before discarding edits. Notes are compact, and editable boxes no longer look disabled.
+- Group info shows people first. The hint about what agents can read appears while mentioning one, and now says so accurately.
+- The [walkthrough](docs/ux-walkthrough.md) shows the options compared and how to undo each change.
+
 ## v0.14.0 — Repeated search, personal notes and takeover states
 
 - The agent can search older chat up to three times per question. When no word matches, it reads the resident's own recent requests to find synonyms. `npm run bench:search` compares limits.

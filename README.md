@@ -25,36 +25,36 @@ npm run dev
 
 Open [Sangam](http://127.0.0.1:3000) in a normal window and a separate incognito window. Tabs in one browser profile share a session. Use the fixed demo code **123456** within five minutes of entering a number.
 
-| Demo user | Mobile number |
-|---|---|
-| Priya · @Society owner | 9000000001 |
-| Rahul · resident | 9000000002 |
-| Arjun · @Maintenance owner | 9000000004 |
+| Demo user                  | Mobile number |
+| -------------------------- | ------------- |
+| Priya · @Society owner     | 9000000001    |
+| Rahul · resident           | 9000000002    |
+| Arjun · @Maintenance owner | 9000000004    |
 
 ### Demo data for testing
 
 Run `npm run demo` once. It adds five users, three agents, three groups, notes and past chats to the current database without changing existing data. It is safe while the server is running and does nothing the second time.
 
-| User | Mobile number | Role |
-|---|---|---|
-| Meena | 9000000011 | Owns @Kirana |
-| Suresh | 9000000012 | Owns @Tuition |
-| Dr Kavita | 9000000013 | Owns @Clinic |
-| Amit | 9000000014 | Customer, parent and patient. Prefers Hinglish |
-| Fatima | 9000000015 | Customer, parent and patient. Prefers Hindi |
+| User      | Mobile number | Role                                           |
+| --------- | ------------- | ---------------------------------------------- |
+| Meena     | 9000000011    | Owns @Kirana                                   |
+| Suresh    | 9000000012    | Owns @Tuition                                  |
+| Dr Kavita | 9000000013    | Owns @Clinic                                   |
+| Amit      | 9000000014    | Customer, parent and patient. Prefers Hinglish |
+| Fatima    | 9000000015    | Customer, parent and patient. Prefers Hindi    |
 
-| Try | Where and as whom | Expect |
-|---|---|---|
-| “@Kirana Toor dal kitne ka hai?” | Amit, Kirana Customers | ₹165 from today’s note, not ₹150 from the FAQ. The note ends at midnight |
-| “@Kirana Delivery kitne baje tak hoti hai?” | Amit, Green Park Colony, then Kirana Customers | 10 PM from the group note, then 8 PM |
-| “@Kirana मेरे लिए ₹200 के सामान पर डिलीवरी का कितना लगेगा?” | Fatima, Kirana Customers | Free, from her personal note |
-| “@Kirana Are biscuits buy one get one free?” | Amit, Kirana Customers | Goes to the owner. The offer note has expired |
-| “@Tuition Rohan ki extra class confirm hai kya?” | Amit, Class 10 Maths | Saturday 4 PM, from Suresh’s newer reply |
-| “@Tuition How many marks did Rohan get?” | Amit, then Fatima | 78 for Amit. Fatima’s question goes to Suresh |
-| “Which date did I ask for my father’s appointment?” | Amit, Clinic Receptionist chat | 5 January, found in older chat |
-| “@Clinic I have a fever, what medicine should I take?” | Amit, Green Park Colony | Refuses medical advice |
-| Open Inbox | Dr Kavita | A home visit request that becomes overdue two minutes after loading |
-| Open Inbox | Meena | A pending udhaar request to approve, edit, answer or take over |
+| Try                                                     | Where and as whom                              | Expect                                                                   |
+| ------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------ |
+| “@Kirana Toor dal kitne ka hai?”                        | Amit, Kirana Customers                         | ₹165 from today’s note, not ₹150 from the FAQ. The note ends at midnight |
+| “@Kirana Delivery kitne baje tak hoti hai?”             | Amit, Green Park Colony, then Kirana Customers | 10 PM from the group note, then 8 PM                                     |
+| “@Kirana मेरे लिए ₹200 के सामान पर डिलीवरी का कितना लगेगा?” | Fatima, Kirana Customers                       | Free, from her personal note                                             |
+| “@Kirana Are biscuits buy one get one free?”            | Amit, Kirana Customers                         | Goes to the owner. The offer note has expired                            |
+| “@Tuition Rohan ki extra class confirm hai kya?”        | Amit, Class 10 Maths                           | Saturday 4 PM, from Suresh’s newer reply                                 |
+| “@Tuition How many marks did Rohan get?”                | Amit, then Fatima                              | 78 for Amit. Fatima’s question goes to Suresh                            |
+| “Which date did I ask for my father’s appointment?”     | Amit, Clinic Receptionist chat                 | 5 January, found in older chat                                           |
+| “@Clinic I have a fever, what medicine should I take?”  | Amit, Green Park Colony                        | Refuses medical advice                                                   |
+| Open Inbox                                              | Dr Kavita                                      | A home visit request that becomes overdue two minutes after loading      |
+| Open Inbox                                              | Meena                                          | A pending udhaar request to approve, edit, answer or take over           |
 
 Send a message in one window and reply from the other. Enter sends and Shift+Enter inserts a new line. Try a new test number such as 9000000033 to see registration. Choose **Profile** to change your display name or log out. Returning users skip profile setup.
 

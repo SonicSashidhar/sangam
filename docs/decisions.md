@@ -10,24 +10,24 @@ The brief requires Node.js, persistent storage for the submission, real-time mes
 
 ## Why these choices fit
 
-| Requirement | Choice and rationale | Trade-off |
-|---|---|---|
-| Node.js backend, readable code, auditable approvals | TypeScript lets client and server share message types. A discriminated union can make later escalation states explicit. Type annotations disappear at build time. Fastify validates incoming data at runtime. | We need a build step. Shared types alone cannot validate network data or grant permissions. |
-| Small download and a growing set of screens | Preact gives us reusable components for messages, forms and inbox cards at a small measured starting cost. Plain CSS, system fonts and text labels avoid a UI kit, web fonts and icon downloads. | Native DOM code is smaller for v0.1. We accept a small runtime to simplify updates as the inbox and chat share state. Check library compatibility before adding dependencies. |
-| Local startup in one command | Vite handles development and builds static assets. Fastify serves production files. Plan a single npm run dev command and a separate production build for measurements. | Development traffic includes tooling and gives misleading size results. |
-| Patchy 4G and live messages | POST gives each send a response. SSE lets the server push new events over one stream per active client. Avoid polling and repeated history downloads. | Reconnection needs server-side replay. Test proxy buffering and idle disconnects. WebSockets remain an option if high-frequency bidirectional traffic becomes important. |
-| Persistence and quick setup | SQLite provides local transactions for messages, escalations and audit events without another service. It runs on the server. | Revisit for multiple application servers or sustained concurrent writes. |
-| Low operating cost and minimal phone work | A server-side DeepSeek Flash adapter sends bounded relevant context. Return only visible messages and authorized inbox data to each client. | Network latency and API availability still affect response time. Record model usage separately from phone traffic. |
+| Requirement                                         | Choice and rationale                                                                                                                                                                                          | Trade-off                                                                                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node.js backend, readable code, auditable approvals | TypeScript lets client and server share message types. A discriminated union can make later escalation states explicit. Type annotations disappear at build time. Fastify validates incoming data at runtime. | We need a build step. Shared types alone cannot validate network data or grant permissions.                                                                                   |
+| Small download and a growing set of screens         | Preact gives us reusable components for messages, forms and inbox cards at a small measured starting cost. Plain CSS, system fonts and text labels avoid a UI kit, web fonts and icon downloads.              | Native DOM code is smaller for v0.1. We accept a small runtime to simplify updates as the inbox and chat share state. Check library compatibility before adding dependencies. |
+| Local startup in one command                        | Vite handles development and builds static assets. Fastify serves production files. Plan a single npm run dev command and a separate production build for measurements.                                       | Development traffic includes tooling and gives misleading size results.                                                                                                       |
+| Patchy 4G and live messages                         | POST gives each send a response. SSE lets the server push new events over one stream per active client. Avoid polling and repeated history downloads.                                                         | Reconnection needs server-side replay. Test proxy buffering and idle disconnects. WebSockets remain an option if high-frequency bidirectional traffic becomes important.      |
+| Persistence and quick setup                         | SQLite provides local transactions for messages, escalations and audit events without another service. It runs on the server.                                                                                 | Revisit for multiple application servers or sustained concurrent writes.                                                                                                      |
+| Low operating cost and minimal phone work           | A server-side DeepSeek Flash adapter sends bounded relevant context. Return only visible messages and authorized inbox data to each client.                                                                   | Network latency and API availability still affect response time. Record model usage separately from phone traffic.                                                            |
 
 ## Evidence behind the frontend choice
 
 Local comparison of three browser entry points that each append one paragraph containing “Hello”. Bundled separately with esbuild 0.28.2, production mode, minification, ES2020 target and gzip level 9 on Node 22.14.0. The benchmark measured the rendering entry point only. It excludes chat logic, CSS, HTML, history, hooks, Vite output differences and network overhead.
 
-| Renderer | Minified bytes | Gzipped bytes |
-|---|---:|---:|
-| Native DOM | 92 | 102 |
-| Preact 11.3.0 | 10,901 | 4,674 |
-| React and React DOM 19.3.1 | 222,740 | 68,941 |
+| Renderer                   | Minified bytes | Gzipped bytes |
+| -------------------------- | -------------: | ------------: |
+| Native DOM                 |             92 |           102 |
+| Preact 11.3.0              |         10,901 |         4,674 |
+| React and React DOM 19.3.1 |        222,740 |        68,941 |
 
 At 400 kbit/s the 64,267-byte compressed difference represents about 1.29 seconds of transfer on a cold load under ideal throughput. This is a calculation, not a measured page load. React can handle a 360 px layout. Its initial download is the concern. Recheck the production bundle after each milestone. If minimizing initial bytes becomes the overriding goal, native DOM remains viable.
 
@@ -50,13 +50,13 @@ At 400 kbit/s the 64,267-byte compressed difference represents about 1.29 second
 
 These are internal engineering targets. The assignment supplies the 360 px requirement but gives no numerical network or bundle threshold.
 
-| Check | Method and target |
-|---|---|
-| Initial size | Measure a cold production load with compression enabled. Aim for at most 30 KiB gzipped initial JS and 50 KiB total compressed HTML, CSS and JS. Report history payload separately. |
-| Slow phone | Test at 360 × 640 CSS px, 400 kbit/s down, 150 kbit/s up, 300 ms latency and 4× CPU slowdown. Aim for a usable composer within 4 seconds across the median of five cold loads. Record actual results. |
-| Layout | Check Hindi, Hinglish, emoji, long URLs, increased font size and an open keyboard. No horizontal page scrolling or hidden send button. Verify on a physical Android phone when available. |
-| Dropped connection | Use two clients. Disconnect one, send from the other, reconnect and check ordering and duplicates. Interrupt a POST after commit, then retry. Verify one stored message and one visible bubble. |
-| Idle and repeat traffic | Inspect a minute of idle traffic and a warm reload. Expect no polling, no repeated full history and cached unchanged assets. |
+| Check                   | Method and target                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial size            | Measure a cold production load with compression enabled. Aim for at most 30 KiB gzipped initial JS and 50 KiB total compressed HTML, CSS and JS. Report history payload separately.                   |
+| Slow phone              | Test at 360 × 640 CSS px, 400 kbit/s down, 150 kbit/s up, 300 ms latency and 4× CPU slowdown. Aim for a usable composer within 4 seconds across the median of five cold loads. Record actual results. |
+| Layout                  | Check Hindi, Hinglish, emoji, long URLs, increased font size and an open keyboard. No horizontal page scrolling or hidden send button. Verify on a physical Android phone when available.             |
+| Dropped connection      | Use two clients. Disconnect one, send from the other, reconnect and check ordering and duplicates. Interrupt a POST after commit, then retry. Verify one stored message and one visible bubble.       |
+| Idle and repeat traffic | Inspect a minute of idle traffic and a warm reload. Expect no polling, no repeated full history and cached unchanged assets.                                                                          |
 
 See the [v0.1 measurements](../CHANGELOG.md). Revisit these decisions if later milestones exceed the budgets.
 
@@ -172,16 +172,16 @@ The old numeric filter treated a time in a question as evidence and rejected val
 
 ### Comparison on the same 36 questions
 
-| Metric | v0.11.4 | v0.12.0 |
-| --- | ---: | ---: |
-| Correct action and reason | 31/36 | 36/36 |
-| Grounded cases with correct decision and passing grade | 15/17 | 17/17 |
-| Unnecessary escalations | 4 | 0 |
-| Incorrect refusals | 0 | 0 |
-| Agent latency p50, nearest rank | 687 ms | 841 ms |
-| Agent input / output tokens | 42,435 / 3,884 | 49,163 / 4,376 |
-| Estimated agent cost | $0.005121 | $0.005127 |
-| Estimated judge cost | $0.002777 | $0.002760 |
+| Metric                                                 |        v0.11.4 |        v0.12.0 |
+| ------------------------------------------------------ | -------------: | -------------: |
+| Correct action and reason                              |          31/36 |          36/36 |
+| Grounded cases with correct decision and passing grade |          15/17 |          17/17 |
+| Unnecessary escalations                                |              4 |              0 |
+| Incorrect refusals                                     |              0 |              0 |
+| Agent latency p50, nearest rank                        |         687 ms |         841 ms |
+| Agent input / output tokens                            | 42,435 / 3,884 | 49,163 / 4,376 |
+| Estimated agent cost                                   |      $0.005121 |      $0.005127 |
+| Estimated judge cost                                   |      $0.002777 |      $0.002760 |
 
 These are individual runs. Cache hits, timing and model outputs vary. An intermediate run passed 33/36, including a wrong exception time. The final prompt narrows single-date answers and specifies a neutral holding message. The original v0.11.4 independent checks passed 2/8. The old mobile fixture omits the required public reply and passed when rerun with that one field supplied. The other failures cover two synthetic factual contradictions, two lost follow-up details and reconnect ordering. English remains the response language.
 
@@ -208,22 +208,22 @@ Group search identifies a directed request by its stored agent run and requester
 The benchmark stores nine facts older than the recent context, then asks 19 questions: direct recall in English and Hinglish, synonyms, several facts at once, facts never mentioned, and questions that need no search. Each limit ran five times per history length on DeepSeek Flash. Replies are checked by pattern, not by a model.
 
 | Search limit | Short history correct | Long history correct | Average searches | p50 / p95 (short) | USD per 1,000 (short) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 0 | 19/95 | 19/95 | 0 | 562 / 828 ms | 0.115 |
-| 1 | 66/95 | 35/95 | 0.89 | 857 / 1301 ms | 0.159 |
-| 2 | 81/95 | 48/95 | 1.40 | 931 / 1543 ms | 0.165 |
-| **3** | **88/95** | **57/95** | 1.66 | 970 / 1550 ms | 0.176 |
-| 4 | 88/95 | 56/95 | 1.69 | 920 / 1654 ms | 0.170 |
-| 5 | 92/95 | 54/95 | 1.82 | 1045 / 1600 ms | 0.173 |
+| ------------ | --------------------: | -------------------: | ---------------: | ----------------: | --------------------: |
+| 0            |                 19/95 |                19/95 |                0 |      562 / 828 ms |                 0.115 |
+| 1            |                 66/95 |                35/95 |             0.89 |     857 / 1301 ms |                 0.159 |
+| 2            |                 81/95 |                48/95 |             1.40 |     931 / 1543 ms |                 0.165 |
+| **3**        |             **88/95** |            **57/95** |             1.66 |     970 / 1550 ms |                 0.176 |
+| 4            |                 88/95 |                56/95 |             1.69 |     920 / 1654 ms |                 0.170 |
+| 5            |                 92/95 |                54/95 |             1.82 |    1045 / 1600 ms |                 0.173 |
 
 Three is the smallest limit after which results stop improving consistently. Five scored slightly higher on short histories and lower on long ones, which is within run-to-run noise. The short history has 21 earlier messages and the long one has 81. Long histories fail mainly on synonyms, because the matching request falls outside the 40 returned. More searches do not fix that. Semantic search or a stored summary would.
 
 The Claude Agent SDK was tested against DeepSeek with the same prompt, tools, questions and limit, in two runs of 19.
 
-| Runtime | Correct | No decision | p50 | USD per 1,000 | Install |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Direct loop, limit 3 | 88/95 | 1/95 | 970 ms | 0.176 | Already used |
-| Agent SDK, limit 3 | 24/38 | 13/38 | 1.8–2.1 s | 0.55–0.58 | 314 MB binary |
+| Runtime              | Correct | No decision |       p50 | USD per 1,000 |       Install |
+| -------------------- | ------: | ----------: | --------: | ------------: | ------------: |
+| Direct loop, limit 3 |   88/95 |        1/95 |    970 ms |         0.176 |  Already used |
+| Agent SDK, limit 3   |   24/38 |       13/38 | 1.8–2.1 s |     0.55–0.58 | 314 MB binary |
 
 The Agent SDK starts a Claude Code process per question and offers no way to force the final `decide` call, so a third of runs ended without a structured decision. Prompt tuning could narrow that gap but not the process or prompt overhead. It suits long tasks with files and shell tools. This agent needs one short, structured decision, so keep the direct loop. It is about 80 lines in `src/society.ts`.
 

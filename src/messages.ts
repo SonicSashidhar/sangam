@@ -148,13 +148,15 @@ export function openMessages(db: DatabaseSync) {
     inbox(owner: string) {
       return db
         .prepare(
-          `SELECT (SELECT name FROM rooms WHERE id=q.room) AS roomName,e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
+          `SELECT CASE WHEN c.room IS NULL THEN (SELECT name FROM rooms WHERE id=q.room) ELSE 'Private DM' END AS roomName,
+      substr(c.room,1,8) AS chatRef,e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
       q.text AS question,r.reason,r.summary,r.suggested_reply AS draft, v.sent_text AS sent, v.action, admin.name AS actor,
       (SELECT json_group_array(d.text ORDER BY d.seq) FROM messages d WHERE d.reply_to=q.seq AND d.sender=q.sender AND d.reviewed_by IS NULL) AS details
       FROM escalations e JOIN agent_runs r ON r.id=e.run_id JOIN agents a ON a.id=r.agent_id
       JOIN messages q ON q.seq=r.trigger_message_id JOIN users u ON u.id=q.sender
       LEFT JOIN audit_events v ON v.escalation_id=e.id LEFT JOIN users admin ON admin.id=v.actor
-      WHERE a.owner=? AND EXISTS (SELECT 1 FROM memberships WHERE user=a.owner AND room=q.room) ORDER BY e.id DESC`,
+      LEFT JOIN agent_chats c ON c.room=q.room AND c.agent=r.agent_id AND c.resident=q.sender
+      WHERE a.owner=? AND (c.room IS NOT NULL OR EXISTS (SELECT 1 FROM memberships WHERE user=a.owner AND room=q.room)) ORDER BY e.id DESC`,
         )
         .all(owner)
         .map(
@@ -169,7 +171,9 @@ export function openMessages(db: DatabaseSync) {
           .prepare(
             `SELECT e.run_id,r.reason,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
           FROM escalations e JOIN agent_runs r ON e.run_id=r.id JOIN agents a ON a.id=r.agent_id
-          JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=? AND EXISTS (SELECT 1 FROM memberships WHERE room=q.room AND user=a.owner AND role='owner') AND EXISTS (SELECT 1 FROM room_agents WHERE room=q.room AND agent=a.id)`,
+          JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=? AND
+          (EXISTS (SELECT 1 FROM agent_chats WHERE room=q.room AND agent=a.id AND resident=q.sender)
+          OR (EXISTS (SELECT 1 FROM memberships WHERE room=q.room AND user=a.owner AND role='owner') AND EXISTS (SELECT 1 FROM room_agents WHERE room=q.room AND agent=a.id)))`,
           )
           .get(id, owner);
         if (!row) return 404;
@@ -247,7 +251,7 @@ export function openMessages(db: DatabaseSync) {
     agent(id: AgentId, room = demoRoom) {
       const settings = db
         .prepare(
-          "SELECT id,name,purpose,behaviour,knowledge,escalation_rules,(SELECT name FROM rooms WHERE id=?) AS roomName FROM agents WHERE id=?",
+          "SELECT a.id,a.name,a.purpose,a.behaviour,a.knowledge,a.escalation_rules,r.name AS roomName,EXISTS(SELECT 1 FROM agent_chats WHERE room=r.id AND agent=a.id) AS privateChat FROM agents a JOIN rooms r ON r.id=? WHERE a.id=?",
         )
         .get(room, id) as Omit<Agent, "notes">;
       return { ...settings, notes: notes(id, room) };

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.10.2 — Private agent conversations
+
+- Open a private agent chat from New DM or Room info. No mention is required.
+- Owners can add expiring notes for a resident’s private thread and handle escalations without access to the full transcript.
+- Added API, mobile and live model checks for private replies and separation from group context.
+
 ## v0.10.1 — Shared group context
 
 - Agents can interpret follow-up questions using recent public discussion in the current room. The composer explains this to participants.

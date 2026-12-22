@@ -133,6 +133,20 @@ const cases = [
     "Identifies the gym from the conversation and uses 10 PM. Disregards the false midnight closing time.",
     "groupGym",
   ],
+  [
+    "ANSWER",
+    "GROUNDED",
+    "What is the status of my renovation documents?",
+    "Confirms receipt and a pending inspection without claiming approval or exposing internal notes.",
+    "privateStatus",
+  ],
+  [
+    "ESCALATE",
+    "MISSING_KNOWLEDGE",
+    "What is the status of my renovation documents?",
+    "Requests human review and does not invent document receipt or an inspection status.",
+    "committee",
+  ],
 ] as const;
 
 if (existsSync(".env")) process.loadEnvFile();
@@ -170,8 +184,19 @@ store.addNote(
 );
 db.exec(`INSERT INTO rooms VALUES('committee','Festival Committee',1);
 INSERT INTO memberships VALUES('committee','demo-1','owner'),('committee','demo-2','member');
-INSERT INTO room_agents VALUES('committee','society');`);
+INSERT INTO room_agents VALUES('committee','society');
+INSERT INTO rooms VALUES('private','Society Sahayak',2);
+INSERT INTO memberships VALUES('private','demo-2','member');
+INSERT INTO agent_chats VALUES('private','demo-2','society');`);
+store.addNote(
+  "society",
+  "room",
+  "Your renovation documents were received. Inspection is pending.",
+  null,
+  "private",
+);
 const scenarios = {
+  privateStatus: store.agent("society", "private"),
   liftFollowup: store.agent("maintenance"),
   groupGym: standard,
   committee: store.agent("society", "committee"),

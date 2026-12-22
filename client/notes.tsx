@@ -17,6 +17,56 @@ export function Notes({
   room: Room;
   refresh: () => void;
 }) {
+  const [chats, list] = useState<{ id: string; name: string }[]>([]);
+  const [id, choose] = useState(room.id);
+  useEffect(() => {
+    fetch("/direct/agent")
+      .then(async (res) => {
+        if (res.ok) list(await res.json());
+      })
+      .catch(() => list([]));
+  }, []);
+  const selected = chats.find((c) => c.id === id);
+  return (
+    <div class="reviews">
+      {!!chats.length && (
+        <div class="review notes">
+          <label>
+            Note destination
+            <select value={id} onChange={(e) => choose(e.currentTarget.value)}>
+              <option value={room.id}>Group · {room.name}</option>
+              {chats.map((c) => (
+                <option value={c.id}>
+                  Private · {c.name} · {c.id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      <NoteEditor
+        key={id}
+        agent={agent}
+        refresh={refresh}
+        room={selected ?? room}
+        personal={!!selected}
+      />
+    </div>
+  );
+}
+
+// Recreate the form when switching recipients so a draft cannot cross scopes.
+function NoteEditor({
+  agent,
+  room,
+  refresh,
+  personal,
+}: {
+  agent: AgentId;
+  room: { id: string; name: string };
+  refresh: () => void;
+  personal: boolean;
+}) {
   const [notes, set] = useState<Note[]>();
   const [busy, wait] = useState(false);
   const [notice, say] = useState("");
@@ -36,7 +86,8 @@ export function Notes({
         return;
       }
       if (!response.ok) throw Error();
-      set(await response.json());
+      const rows: Note[] = await response.json();
+      set(personal ? rows.filter((n) => n.scope === "room") : rows);
       if (options)
         say(options.method === "POST" ? "Note saved." : "Note deleted.");
       return true;
@@ -63,7 +114,7 @@ export function Notes({
     return () => clearTimeout(timer);
   }, [notes]);
   return (
-    <div class="reviews">
+    <div>
       <form
         class="review notes"
         onSubmit={async (e) => {
@@ -89,15 +140,24 @@ export function Notes({
       >
         <small>{room.name}</small>
         <h2>Private notes · {agents.find((a) => a.id === agent)?.handle}</h2>
-        <small>
-          Only you see these notes. The agent can share facts in chat. Leave out
-          personal details.
-        </small>
+        {personal ? (
+          <small>
+            Only this resident’s private chat with this agent can use these
+            facts. Avoid sensitive details.
+          </small>
+        ) : (
+          <small>
+            Only you see these notes. The agent can share facts in chat. Leave
+            out personal details.
+          </small>
+        )}
         <label>
           Applies to
           <select name="scope">
-            <option value="agent">All conversations</option>
-            <option value="room">This room · {room.name}</option>
+            {!personal && <option value="agent">All conversations</option>}
+            <option value="room">
+              {personal ? "Private DM" : "This room"} · {room.name}
+            </option>
           </select>
         </label>
         <label>
@@ -108,9 +168,11 @@ export function Notes({
             maxLength={500}
             rows={3}
             placeholder={
-              agent === "maintenance"
-                ? "The repair desk opens at 10 AM today."
-                : "The clubhouse stays open until 11 PM today."
+              personal
+                ? "Your documents were received. Inspection is pending."
+                : agent === "maintenance"
+                  ? "The repair desk opens at 10 AM today."
+                  : "The clubhouse stays open until 11 PM today."
             }
           />
         </label>
@@ -139,7 +201,11 @@ export function Notes({
           : notes.map((n) => (
               <article class="review" key={n.id}>
                 <strong>
-                  {n.scope === "room" ? "This room" : "All conversations"}
+                  {n.scope === "room"
+                    ? personal
+                      ? "Private DM"
+                      : "This room"
+                    : "All conversations"}
                 </strong>
                 <p>{n.text}</p>
                 <small>

@@ -203,6 +203,7 @@ function Workspace(props: Session) {
       key={room.id}
       room={room}
       owned={rooms.filter((r) => r.role === "owner")}
+      open={open}
       reload={reload}
       home={() => open("")}
     />
@@ -215,11 +216,13 @@ function Chat({
   refresh,
   room,
   owned,
+  open,
   reload,
   home,
 }: Session & {
   room: Room;
   owned: Room[];
+  open: (id: string) => void;
   reload: () => void;
   home: () => void;
 }) {
@@ -387,6 +390,15 @@ function Chat({
         change(null);
         return;
       }
+      if (res.status === 403 && room.agentChat) {
+        busy(null);
+        reportInvite(
+          m.text.includes("#/join/")
+            ? "Invites are for human DMs only."
+            : "Join a group with this agent to send new messages.",
+        );
+        return;
+      }
       if (res.status === 403 && m.text.includes("#/join/")) {
         busy(null);
         reportInvite(
@@ -422,6 +434,7 @@ function Chat({
         back={() => manage(false)}
         refresh={reload}
         leave={home}
+        open={open}
       />
     );
   if (inbox && signal)
@@ -452,7 +465,7 @@ function Chat({
         </button>
         <div class="roomTitle">
           <h1>
-            {room.direct ? (
+            {room.agentChat || room.direct ? (
               room.name
             ) : (
               <button onClick={() => manage(true)} title="Room info">
@@ -463,7 +476,9 @@ function Chat({
           <small>
             <i class={state === "Connected" ? "live" : ""} />
             <span>{state}</span> ·{" "}
-            {room.direct ? (
+            {room.agentChat ? (
+              "Private AI chat"
+            ) : room.direct ? (
               "Direct message"
             ) : (
               <button class="infoLink" onClick={() => manage(true)}>
@@ -494,6 +509,7 @@ function Chat({
             }}
           />
         )}
+        {room.agentChat && <span>AI · No @mention needed</span>}
         {agents.map((a) => (
           <button
             class="ask"
@@ -527,29 +543,39 @@ function Chat({
           <section>
             <Society />
             <h2>
-              {room.direct
+              {room.direct || room.agentChat
                 ? "Start a conversation"
                 : "Welcome, " + me.name + "!"}
             </h2>
             <p>
-              {room.direct
-                ? "Only the two of you can see this chat."
-                : agents.length
-                  ? "Chat with members or ask " +
-                    agents.map((a) => a.handle).join(" or ") +
-                    "."
-                  : room.role === "owner"
-                    ? "Open Room info to add people and agents."
-                    : "Say hello to your room."}
+              {room.agentChat
+                ? "Ask here without posting to your group. Only this conversation is used for chat history."
+                : room.direct
+                  ? "Only the two of you can see this chat."
+                  : agents.length
+                    ? "Chat with members or ask " +
+                      agents.map((a) => a.handle).join(" or ") +
+                      "."
+                    : room.role === "owner"
+                      ? "Open Room info to add people and agents."
+                      : "Say hello to your room."}
             </p>
             <button
               disabled={!!pending}
               onClick={() => {
-                type(room.direct ? "Hello!" : "Hello everyone!");
+                type(
+                  room.agentChat
+                    ? room.agentChat === "society"
+                      ? "When is the gym open?"
+                      : "When is the repair desk open?"
+                    : room.direct
+                      ? "Hello!"
+                      : "Hello everyone!",
+                );
                 input.current?.focus();
               }}
             >
-              👋 &nbsp; Say hello
+              {room.agentChat ? "Try a question" : "👋  Say hello"}
             </button>
           </section>
         )}
@@ -614,6 +640,12 @@ function Chat({
         </div>
       </div>
       <footer>
+        {room.agentChat && (
+          <div class="groupHint">
+            The agent owner can see your name and any requests sent for review.
+            Chat reference · {room.id.slice(0, 8)}
+          </div>
+        )}
         {!!agents.length && !detail && (
           <div class="groupHint">
             Mentioned agents can read recent group messages.

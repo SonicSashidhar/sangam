@@ -1260,3 +1260,151 @@ test("shared context is bounded, chronological and limited to public discussion 
     /desk\?|PRIVATE|DM ONLY|OTHER ROOM|separate thread|Automated reply|Reviewing|resolved|900000/,
   );
 });
+
+test("agent DMs isolate user notes and history and deliver owner replies privately", async (t) => {
+  const calls: {
+    id: string;
+    history: string[];
+    notes: string[];
+    discussion: number;
+  }[] = [];
+  const app = createApp(
+    ":memory:",
+    async (messages, agent, _, discussion = []) => {
+      calls.push({
+        id: agent.id,
+        history: messages.map((m) => String(m.content)),
+        notes: agent.notes.map((n) => n.text),
+        discussion: discussion.length,
+      });
+      if (messages.at(-1)!.content === "Check documents")
+        return {
+          action: "ESCALATE",
+          reason: "MISSING_KNOWLEDGE",
+          reply: "Checking",
+          summary: "Private status",
+          draft: "Please wait",
+        };
+      return { action: "ANSWER", reason: "GROUNDED", reply: "Answer" };
+    },
+  );
+  t.after(() => app.close());
+  const resident = await login(app, "9000000002"),
+    owner = await login(app),
+    other = await login(app, "9000000004");
+  // Submit a request as a selected account.
+  const post = (cookies: typeof resident, url: string, payload: object) =>
+    app.inject({ method: "POST", url, cookies, payload });
+  // Start or reopen this account's own agent conversation.
+  const dm = async (cookies: typeof resident, agent = "society") =>
+    (await post(cookies, "/direct/agent", { agent })).json().id;
+  const id = await dm(resident);
+  assert.ok(id);
+  assert.equal(await dm(resident), id);
+  const another = await dm(other);
+  assert.notEqual(another, id);
+  const messages = "/messages?room=" + id,
+    notes = "/notes?room=" + id;
+  for (const cookies of [other, owner]) {
+    for (const url of [messages, "/events?room=" + id, "/rooms/" + id])
+      assert.equal((await app.inject({ url, cookies })).statusCode, 403);
+    assert.doesNotMatch(
+      (await app.inject({ url: "/rooms", cookies })).body,
+      new RegExp(id),
+    );
+  }
+  assert.equal(
+    (await post(resident, "/rooms/" + id, { action: "leave" })).statusCode,
+    403,
+  );
+  for (const cookies of [resident, other])
+    assert.equal((await app.inject({ url: notes, cookies })).statusCode, 403);
+  assert.equal(
+    (
+      await post(owner, notes, {
+        scope: "agent",
+        expires: null,
+        text: "Accidental global",
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await post(owner, notes, {
+        scope: "room",
+        expires: null,
+        text: "Personal",
+      })
+    ).statusCode,
+    201,
+  );
+  await post(owner, "/notes", { scope: "room", expires: null, text: "Group" });
+  await post(owner, "/notes", {
+    scope: "agent",
+    expires: null,
+    text: "Global",
+  });
+  // Deliver one message without requiring an agent mention in a private thread.
+  const send = (cookies: typeof resident, url: string, text: string) =>
+    post(cookies, url, { text, id: crypto.randomUUID() });
+  await send(other, "/messages", "Public discussion");
+  await send(resident, messages, "Check documents");
+  assert.deepEqual(calls[0], {
+    id: "society",
+    history: ["Check documents"],
+    notes: ["Personal", "Global"],
+    discussion: 0,
+  });
+  const [item] = (
+    await app.inject({ url: "/escalations", cookies: owner })
+  ).json();
+  assert.equal(item.roomName, "Private DM");
+  const resolve = "/escalations/" + item.id + "/resolve";
+  assert.equal(
+    (await post(other, resolve, { action: "APPROVE" })).statusCode,
+    404,
+  );
+  assert.equal(
+    (
+      await post(owner, resolve, {
+        action: "REPLY",
+        reply: "Reviewed privately",
+      })
+    ).statusCode,
+    200,
+  );
+  await send(resident, messages, "@Maintenance now?");
+  assert.equal(calls[1].id, "society");
+  assert.deepEqual(calls[1].history, [
+    "Check documents",
+    "Reviewed privately",
+    "@Maintenance now?",
+  ]);
+  assert.equal(calls[1].discussion, 0);
+  await send(other, "/messages?room=" + another, "Status?");
+  assert.deepEqual(calls[2].notes, ["Global"]);
+  await send(resident, "/messages", "@Society Public status?");
+  assert.deepEqual(calls[3].notes, ["Group", "Global"]);
+  assert.equal(calls[3].discussion, 1);
+  assert.deepEqual(calls[3].history, ["Public status?"]);
+  assert.doesNotMatch(
+    (await app.inject({ url: "/messages", cookies: resident })).body,
+    /Reviewed privately|Check documents/,
+  );
+  assert.equal(
+    (
+      await post(owner, "/rooms/sharma-general-store", {
+        action: "remove",
+        value: "demo-2",
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal((await send(resident, messages, "No access")).statusCode, 403);
+  assert.equal(
+    (await post(resident, "/direct/agent", { agent: "society" })).statusCode,
+    403,
+  );
+  assert.equal(calls.length, 4);
+});

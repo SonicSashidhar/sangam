@@ -4,6 +4,79 @@ import fastifyStatic from "@fastify/static";
 import { createApp } from "../src/app.ts";
 import { login } from "./login.ts";
 
+test("agent DM uses personal notes and returns reviews only to the resident", async ({
+  page,
+  browser,
+}) => {
+  const app = createApp(":memory:", async (messages, agent) => {
+    if (messages.at(-1)!.content === "Inspection status?" && agent.notes.length)
+      return {
+        action: "ANSWER",
+        reason: "GROUNDED",
+        reply: agent.notes[0].text,
+      };
+    return {
+      action: "ESCALATE",
+      reason: "MISSING_KNOWLEDGE",
+      reply: "Checking with the owner.",
+      summary: "Private follow-up",
+      draft: "Please send details.",
+    };
+  });
+  await app.register(fastifyStatic, { root: resolve("dist") });
+  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  const resident = await browser.newPage({
+    viewport: { width: 360, height: 640 },
+  });
+  try {
+    await login(page, url);
+    await login(resident, url, "9000000002");
+    await resident.getByText("Room info", { exact: true }).click();
+    await resident.getByText("Chat with @Society", { exact: true }).click();
+    await expect(
+      resident.getByRole("heading", { name: "Society Sahayak" }),
+    ).toBeVisible();
+    await expect(resident.getByText("Invite to group")).toHaveCount(0);
+    await page.getByText("Inbox 0").click();
+    await page.getByText("Notes", { exact: true }).click();
+    await page.getByLabel("Note destination").selectOption({ index: 1 });
+    await expect(page.getByLabel("Applies to")).toContainText("Private DM");
+    await page
+      .getByLabel("Note", { exact: true })
+      .fill("Inspection still pending.");
+    await page.getByText("Save note").click();
+    await expect(page.getByText("Note saved.")).toBeVisible();
+    await page.screenshot({ path: "test-results/personal-notes.png" });
+    const input = resident.getByLabel("Message", { exact: true });
+    await input.fill("Inspection status?");
+    await input.press("Enter");
+    await expect(resident.locator("article.agent")).toContainText(
+      "Inspection still pending.",
+    );
+    await input.fill("When will it happen?");
+    await input.press("Enter");
+    await page.getByRole("button", { name: /Pending/ }).click();
+    await expect(page.getByText(/Private DM · Society/)).toBeVisible();
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(resident.getByText(/Approved by Priya/)).toBeVisible();
+    await resident.screenshot({ path: "test-results/agent-dm.png" });
+    await page.getByLabel("Back to chat").click();
+    await expect(page.locator("article")).toHaveCount(0);
+    await resident.getByLabel("Rooms", { exact: true }).click();
+    await resident.getByText("New DM", { exact: true }).click();
+    await resident.getByText("Chat with @Society", { exact: true }).click();
+    await expect(resident.getByText(/Approved by Priya/)).toBeVisible();
+    expect(
+      await resident.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(360);
+  } finally {
+    await resident.close();
+    await page.close();
+    app.server.closeAllConnections();
+    await app.close();
+  }
+});
+
 test("resident and owner see the full review loop at 360px", async ({
   page,
   browser,

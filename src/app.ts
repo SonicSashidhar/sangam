@@ -8,7 +8,7 @@ import {
   demoRoom,
   targets,
   mentionPattern,
-  type agents,
+  agents,
   limit,
   type Message,
   type Note,
@@ -87,7 +87,15 @@ export function createApp(
     if (!/^\/(messages|events|notes)(?:\/|$)/.test(req.routeOptions.url ?? ""))
       return;
     const room = (req.query as { room?: string }).room ?? demoRoom;
-    if (typeof room !== "string" || !rooms.role(room, req.account!.id))
+    if (typeof room !== "string") return reply.code(403).send();
+    // The agent owner may manage notes for an agent DM without reading its messages.
+    const privateNotes =
+      req.routeOptions.url?.startsWith("/notes") && rooms.agentChat(room);
+    if (
+      privateNotes
+        ? store.ownedBy(req.account!.id) !== privateNotes
+        : !rooms.role(room, req.account!.id)
+    )
       return reply.code(403).send();
     req.room = room;
   });
@@ -104,24 +112,30 @@ export function createApp(
     for (const [stream, meta] of streams)
       if (meta.user === owner && meta.expires > Date.now()) stream.write(event);
   }
+  // Limit note management to the owned agent in this group or private conversation.
+  function noteAgent(room: string, user: string) {
+    const id = store.ownedBy(user);
+    return id && (rooms.agentChat(room) === id || rooms.hasAgent(room, id))
+      ? id
+      : undefined;
+  }
   // Keep note content out of chat, snapshots and public event streams.
   app.get("/notes", async (req, reply) => {
-    const agentId = store.ownedBy(req.account!.id);
-    if (!agentId || !rooms.hasAgent(req.room, agentId))
-      return reply.code(403).send();
+    const agentId = noteAgent(req.room, req.account!.id);
+    if (!agentId) return reply.code(403).send();
     return store.notes(agentId, req.room);
   });
   // Store a temporary fact with an optional exclusive expiry.
   app.post<{ Body: Pick<Note, "scope" | "text" | "expires"> }>(
     "/notes",
     async (req, reply) => {
-      const agentId = store.ownedBy(req.account!.id);
-      if (!agentId || !rooms.hasAgent(req.room, agentId))
-        return reply.code(403).send();
+      const agentId = noteAgent(req.room, req.account!.id);
+      if (!agentId) return reply.code(403).send();
       const body = req.body;
       if (
         !body ||
         !["agent", "room"].includes(body.scope) ||
+        (rooms.agentChat(req.room) && body.scope !== "room") ||
         typeof body.text !== "string" ||
         !body.text.trim() ||
         body.text.length > 500 ||
@@ -144,9 +158,8 @@ export function createApp(
   );
   // Return the updated list so the owner can see the remaining overrides.
   app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
-    const agentId = store.ownedBy(req.account!.id);
-    if (!agentId || !rooms.hasAgent(req.room, agentId))
-      return reply.code(403).send();
+    const agentId = noteAgent(req.room, req.account!.id);
+    if (!agentId) return reply.code(403).send();
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send();
     if (!store.deleteNote(agentId, id, req.room)) return reply.code(404).send();
@@ -310,9 +323,16 @@ export function createApp(
           error:
             "Only an owner can send an active invite to its intended recipient in a DM.",
         });
+      const direct = rooms.agentChat(room);
+      if (direct && !rooms.available(account!.id, direct))
+        return reply
+          .code(403)
+          .send({ error: "You no longer share a group with this agent." });
       const addressed = body.detailFor
         ? []
-        : targets(body.text).filter((a) => rooms.hasAgent(room, a.id));
+        : direct
+          ? agents.filter((a) => a.id === direct)
+          : targets(body.text).filter((a) => rooms.hasAgent(room, a.id));
       if (addressed.length > 1)
         return reply.code(400).send({ error: "Mention one agent at a time." });
       const target = addressed[0];

@@ -8,14 +8,23 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 11) return db;
+  if (version === 12) return db;
+  // A private conversation has a single human member and a fixed agent.
+  function addAgentChats() {
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE agent_chats(room TEXT PRIMARY KEY REFERENCES rooms(id),
+        resident TEXT NOT NULL REFERENCES users(id),agent TEXT NOT NULL REFERENCES agents(id),
+        UNIQUE(resident,agent)) STRICT;
+      PRAGMA user_version=12; COMMIT;`);
+    return db;
+  }
   // Keep one immutable conversation per pair and bind each invite to one recipient.
   function addDirectChats() {
     db.exec(`BEGIN IMMEDIATE;
     CREATE TABLE direct_chats(room TEXT PRIMARY KEY REFERENCES rooms(id), first_id TEXT NOT NULL REFERENCES users(id),second_id TEXT NOT NULL REFERENCES users(id),CHECK(first_id<second_id),UNIQUE(first_id,second_id)) STRICT;
     CREATE TABLE invites(token TEXT PRIMARY KEY,room TEXT NOT NULL REFERENCES rooms(id),owner TEXT NOT NULL REFERENCES users(id),phone TEXT NOT NULL, UNIQUE(room,owner,phone)) STRICT;
     PRAGMA user_version=11; COMMIT;`);
-    return db;
+    return addAgentChats();
   }
   // Preserve the original chat and make the existing agent owners room owners.
   function addRooms() {
@@ -65,6 +74,7 @@ export function openDatabase(path: string) {
     return addMaintenance();
   }
   try {
+    if (version === 11) return addAgentChats();
     if (version === 10) return addDirectChats();
     if (version === 9) return addRooms();
     if (version === 8) return addMaintenance();

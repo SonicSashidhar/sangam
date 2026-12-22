@@ -2,6 +2,48 @@ import { useState, useEffect } from "preact/hooks";
 import { ExternalInvite, submit } from "./invites";
 import { agents, type Room, type RoomInfo, type User } from "../src/chat";
 
+// Start a private conversation with an agent available in a shared group.
+export function AgentButtons({
+  ids,
+  open,
+}: {
+  ids: string[];
+  open: (id: string) => void;
+}) {
+  const [error, fail] = useState("");
+  const [busy, wait] = useState(false);
+  if (!ids.length) return null;
+  return (
+    <div class="review">
+      <strong>Message an agent</strong>
+      <small>Private chat · No @mention needed</small>
+      <div class="reviewActions">
+        {agents
+          .filter((a) => ids.includes(a.id))
+          .map((a) => (
+            <button
+              key={a.id}
+              disabled={busy}
+              onClick={async () => {
+                wait(true);
+                fail("");
+                try {
+                  open((await submit("/direct/agent", { agent: a.id })).id);
+                } catch (e) {
+                  fail((e as Error).message);
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              Chat with {a.handle}
+            </button>
+          ))}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
 // Let residents switch conversations or create an empty room they own.
 export function RoomList({
   rooms,
@@ -51,6 +93,9 @@ export function RoomList({
         <button onClick={refresh}>Refresh</button>
       </nav>
       <div class="reviews">
+        {dm && (
+          <AgentButtons ids={rooms.flatMap((r) => r.agents)} open={open} />
+        )}
         {creating && (
           <form
             key={creating}
@@ -128,7 +173,9 @@ export function RoomList({
           <button class="review roomRow" key={r.id} onClick={() => open(r.id)}>
             <strong>{r.name}</strong>
             <small>
-              {r.direct ? (
+              {r.agentChat ? (
+                "Private agent chat"
+              ) : r.direct ? (
                 "Direct message"
               ) : (
                 <>
@@ -157,12 +204,14 @@ export function RoomSettings({
   back,
   refresh,
   leave,
+  open,
 }: {
   room: Room;
   me: User;
   back: () => void;
   refresh: () => void;
   leave: () => void;
+  open: (id: string) => void;
 }) {
   const [info, set] = useState<RoomInfo>();
   const [busy, wait] = useState(false);
@@ -217,6 +266,9 @@ export function RoomSettings({
         </div>
       )}
       <div class="reviews">
+        {room.agents.length > 0 && (
+          <AgentButtons ids={room.agents} open={open} />
+        )}
         {owner && (
           <div class="review notes">
             <form

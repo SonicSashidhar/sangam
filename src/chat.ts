@@ -21,6 +21,7 @@ export type Resolution =
   | { action: "APPROVE" }
   | { action: "EDIT" | "REPLY" | "DECLINE"; reply: string };
 export type Review = {
+  chatRef: string | null;
   roomName: string;
   id: number;
   status: "OPEN" | "CLOSED";
@@ -65,6 +66,7 @@ export function targets(text: string) {
 export const demoRoom = "sharma-general-store";
 export type Room = {
   direct: boolean;
+  agentChat: AgentId | null;
   id: string;
   name: string;
   role: "owner" | "member";

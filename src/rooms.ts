@@ -15,6 +15,61 @@ export function registerRooms(
   function role(room: string, user: string) {
     return roleQuery.get(room, user)?.role as Room["role"] | undefined;
   }
+  // Eligibility comes from current group participation, never the DM itself.
+  function available(user: string, agent: string) {
+    return db
+      .prepare(
+        "SELECT a.name FROM memberships m JOIN room_agents ra ON ra.room=m.room JOIN agents a ON a.id=ra.agent WHERE m.user=? AND ra.agent=? LIMIT 1",
+      )
+      .get(user, agent);
+  }
+  // Resolve private routes from the stored pair instead of trusting mentions.
+  function agentChat(room: string) {
+    return db.prepare("SELECT agent FROM agent_chats WHERE room=?").get(room)
+      ?.agent as AgentId | undefined;
+  }
+  // Expose just the names and conversation references needed for owner notes.
+  app.get("/direct/agent", async (req) =>
+    db
+      .prepare(
+        `SELECT c.room AS id,u.name FROM agent_chats c
+    JOIN users u ON u.id=c.resident JOIN agents a ON a.id=c.agent
+    WHERE a.owner=? ORDER BY u.name,c.room`,
+      )
+      .all(req.account!.id),
+  );
+  // Reuse one private thread across all groups shared with the same agent.
+  app.post<{ Body: { agent: string } }>("/direct/agent", async (req, reply) => {
+    const user = req.account!.id,
+      agent = req.body?.agent;
+    const target = typeof agent === "string" && available(user, agent);
+    if (!target)
+      return reply
+        .code(403)
+        .send({ error: "Join a group with this agent first." });
+    const existing = db
+      .prepare(
+        "SELECT room AS id FROM agent_chats WHERE resident=? AND agent=?",
+      )
+      .get(user, agent);
+    if (existing) return existing;
+    const id = crypto.randomUUID();
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("INSERT INTO rooms VALUES(?,?,?)").run(
+        id,
+        target.name,
+        Date.now(),
+      );
+      db.prepare("INSERT INTO memberships VALUES(?,?,'member')").run(id, user);
+      db.prepare("INSERT INTO agent_chats VALUES(?,?,?)").run(id, user, agent);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return reply.code(201).send({ id });
+  });
   // A direct chat always has exactly two participants and no group controls.
   function peer(room: string, user: string) {
     return db
@@ -164,6 +219,7 @@ export function registerRooms(
     db
       .prepare(
         `SELECT r.id,coalesce(peer.name,r.name) AS name,d.room IS NOT NULL AS direct,m.role,
+   (SELECT agent FROM agent_chats WHERE room=r.id) AS agentChat,
    (SELECT count(*) FROM memberships WHERE room=r.id) AS people,
    (SELECT json_group_array(agent) FROM room_agents WHERE room=r.id) AS agents,
    (SELECT substr(text,1,90) FROM messages WHERE room=r.id ORDER BY seq DESC LIMIT 1) AS last
@@ -214,7 +270,7 @@ export function registerRooms(
       user = req.account!.id;
     const { action, value } = req.body ?? {};
     const current = role(room, user);
-    if (peer(room, user))
+    if (agentChat(room) || peer(room, user))
       return reply
         .code(403)
         .send({ error: "Direct chat participants are fixed." });
@@ -347,5 +403,5 @@ export function registerRooms(
       )
       .get(token, sender, recipient.phone);
   }
-  return { role, hasAgent, canShare };
+  return { role, hasAgent, canShare, agentChat, available };
 }

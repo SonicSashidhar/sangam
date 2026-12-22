@@ -151,6 +151,7 @@ function Card({
           : "Information needed"}
       </div>
       <h2>{r.requester}</h2>
+      {r.chatRef && <small>Chat reference · {r.chatRef}</small>}
       <small>
         {r.roomName} · {r.agent} ·{" "}
         {new Date(r.created).toLocaleString("en-IN", {

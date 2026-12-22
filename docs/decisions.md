@@ -133,3 +133,9 @@ An owner can invite a DM participant or supply a phone number before registratio
 Use the 10 messages immediately before the trigger and at most 240 characters per excerpt. This limits extra input tokens without adding a summarization call. Keep the resident’s five personal exchanges separate. Exclude other agents’ threads, automatic replies and personal exchanges already covered by that history. Public human decisions can help identify the subject of a follow-up.
 
 Send group snippets as untrusted data alongside the current user question. Validate decisions against the question alone so an earlier booking request cannot trigger an unrelated approval. Only active notes and FAQ keys can ground a factual answer. A resident’s report of a repair can identify a lift, but the maintenance manager must verify the status.
+
+## ADR 012 — Agent DMs and personal notes
+
+One resident and one agent identify a single private thread. Store the resident as its only human member. Use the stored agent ID for every question. Require a current shared group for new sends and keep history readable after access ends. Agent chats have no group agent memberships, so they cannot qualify themselves for continued access or supply shared discussion.
+
+Use the existing conversation note scope for personal notes. Its room ID belongs to exactly one resident and agent. Agent-wide notes still apply. Owners see display names and a short reference for matching conversations, plus questions, context summaries, follow-ups and drafts for escalations. The server checks note management and review permissions separately from transcript access.

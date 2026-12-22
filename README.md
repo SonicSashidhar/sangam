@@ -1,4 +1,4 @@
-# Sangam · v0.10.1
+# Sangam · v0.10.2
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -32,7 +32,16 @@ The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobi
 3. In Priya’s browser, open **Rooms** and select Rahul’s direct message. Refresh the list if it was already open. Choose **View invitation → Join group**. The preview confirms the group and inviter before granting access to earlier messages.
 4. For someone without an account, use **Room info → Invite by link**. Enter their mobile number, choose **Get link**, then copy the link or open the WhatsApp share screen. The recipient must register with that number. The local server’s links work only on this machine.
 
-Each link is tied to one number. It stops working after acceptance, owner departure or step-down, or **Revoke all links**. Revocation affects all outstanding links for that group. There is no timed expiry. Only the two participants can open a DM. Agents cannot participate in these chats. To ask an agent, mention it in a group where it has been added.
+Each link is tied to one number. It stops working after acceptance, owner departure or step-down, or **Revoke all links**. Revocation affects all outstanding links for that group. There is no timed expiry. Only the two participants can open a human DM. Agents cannot participate in these chats.
+
+## Private agent conversations
+
+1. As Rahul, open **Rooms → New DM → Chat with @Society**. The same shortcut is in Gulmohar Heights under **Room info**. Each resident has one thread per agent across all shared groups.
+2. As Priya, open **Inbox → Notes** in Gulmohar Heights. Choose Rahul’s private chat under **Note destination**. Check the eight-character chat reference if names repeat. Add “Your renovation documents were received. Inspection is pending.” Use only synthetic information.
+3. As Rahul, ask “What is the status of my renovation documents?” without a mention. The DM can use the personal note. A group mention cannot. The agent uses global knowledge and up to five prior exchanges from this private thread, with no group discussion.
+4. Ask to book the clubhouse. Priya sees the escalated request and its summary in her inbox. The response returns to Rahul’s private thread. The owner can see which residents opened a DM and manage their notes, but cannot browse the DM transcript.
+
+Starting or sending messages requires at least one shared group with that agent. If access ends, the resident can still read previous replies. The local demo uses mock authentication and plaintext storage.
 
 ## Create a room with co-owners
 
@@ -133,7 +142,7 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
-- `npm run eval` runs [19 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 38 paid requests. The same model can miss its own mistakes.
+- `npm run eval` runs [21 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 42 paid requests. The same model can miss its own mistakes.
 - The eval output separates agent and judge token counts and estimates USD costs for completed calls. Input includes cache hits. Estimates use [DeepSeek Flash rates](https://api-docs.deepseek.com/quick_start/pricing) at request start, with weekday peak hours in UTC. Chinese public holidays and account discounts are excluded from the calculation.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.
@@ -141,6 +150,6 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, agent DMs, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

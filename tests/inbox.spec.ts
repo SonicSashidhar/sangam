@@ -334,6 +334,11 @@ test("create a private agent with a manual handle and add it to a group", async 
     await input.fill("Hello");
     await input.press("Enter");
     await expect(page.locator("article.agent")).toContainText(
+      "Hi! How can I help?",
+    );
+    await input.fill("What do you cover?");
+    await input.press("Enter");
+    await expect(page.locator("article.agent").last()).toContainText(
       "Updated class schedules",
     );
   } finally {

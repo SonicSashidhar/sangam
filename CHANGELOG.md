@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Standalone English greetings in groups and agent DMs get a local reply with no model call or owner review. Requests that start with a greeting still follow the usual decision rules.
+
 ## v0.11.1 — Configure agents
 
 - Owners can edit name, purpose, behaviour and review rules, and add, change or remove FAQ pairs.

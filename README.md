@@ -1,10 +1,16 @@
-# Sangam · v0.11.3
+# Sangam · v0.11.4
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
+## Chats
+
+Search by chat name or filter by **All**, **Groups**, **People** or **Agents**. Select your initials in Chats to manage your profile. On phones, use the back arrow to return to Chats. At 900px and wider, the list stays beside the conversation.
+
+Type `@` in a group to see its agents. Tap a suggestion or press Tab or Enter to complete the handle. Use the down arrow to jump to the latest message. Select a quoted message to find the original if it’s already loaded.
+
 ## My agents
 
-Open Rooms → My agents → New agent. Choose a name, purpose and permanent handle (3–24 letters, digits or underscores, starting with a letter). Handles are unique across accounts, ignoring case. Anyone can create multiple agents. To publish one, open Room info in a group you own and select Add agent. Members can then mention it or start a private chat.
+Open Chats → My agents → New agent. Choose a name, purpose and permanent handle (3–24 letters, digits or underscores, starting with a letter). Handles are unique across accounts, ignoring case. Anyone can create multiple agents. To publish one, open Group info in a group you administer and select Add agent. Members can then mention it or start a private chat.
 
 Choose **Configure** under My agents to edit the name, purpose, behaviour, escalation rules and up to 12 FAQ pairs. Existing demo FAQs use short topic labels as questions. Try adding “When is algebra class?” with “Tuesday at 4 PM.” Save changes, then ask in the group or DM. The handle stays fixed. Active notes still take priority. New answers use saved settings. Pending drafts and previous message text stay intact.
 
@@ -27,54 +33,54 @@ Open [Sangam](http://127.0.0.1:3000) in a normal window and a separate incognito
 
 Send a message in one window and reply from the other. Enter sends and Shift+Enter inserts a new line. Try a new test number such as 9000000033 to see registration. Choose **Profile** to change your display name or log out. Returning users skip profile setup.
 
-**Local demo only.** No SMS is sent. Anyone with the demo code can access any registered number. Use synthetic numbers and avoid personal information. New accounts start without rooms. Existing demo users share Gulmohar Heights. Joining a room grants access to its full history.
+**Local demo only.** No SMS is sent. Anyone with the demo code can access any registered number. Use synthetic numbers and avoid personal information. New accounts start without chats. Existing demo users share Gulmohar Heights. Joining a group grants access to its full history.
 
 The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobile testing. Set PORT in the shell to change the port. The example env file documents the default.
 
 ## Direct messages and group invitations
 
-1. Sign in as Rahul and create a room called Book Club. Go back to **Rooms → New DM**. Enter Priya’s registered number, 9000000001, and select **Start chat**. You can message any other registered account by exact number, even without a shared group.
+1. Sign in as Rahul and create a group called Book Club. Go back to **Chats → New chat**. Enter Priya’s registered number, 9000000001, and select **Start chat**. You can message any other registered account by exact number, even without a shared group.
 2. In the DM, clear the composer, select **Invite to group → Book Club**, then press **Send**. Only groups you own appear. If the other person is already in the group, no invite is issued.
-3. In Priya’s browser, open **Rooms** and select Rahul’s direct message. Refresh the list if it was already open. Choose **View invitation → Join group**. The preview confirms the group and inviter before granting access to earlier messages.
-4. For someone without an account, use **Room info → Invite by link**. Enter their mobile number, choose **Get link**, then copy the link or open the WhatsApp share screen. The recipient must register with that number. The local server’s links work only on this machine.
+3. In Priya’s browser, open **Chats** and select Rahul’s direct message. Refresh the list if it was already open. Choose **View invitation → Join group**. The preview confirms the group and inviter before granting access to earlier messages.
+4. For someone without an account, use **Group info → Invite by link**. Enter their mobile number, choose **Get link**, then copy the link or open the WhatsApp share screen. The recipient must register with that number. The local server’s links work only on this machine.
 
-Each link is tied to one number. It stops working after acceptance, owner departure or step-down, or **Revoke all links**. Revocation affects all outstanding links for that group. There is no timed expiry. Only the two participants can open a human DM. Agents cannot participate in these chats.
+Each link is tied to one number. It stops working after acceptance, admin departure or step-down, or **Revoke all links**. Revocation affects all outstanding links for that group. There is no timed expiry. Only the two participants can open a human DM. Agents cannot participate in these chats.
 
 ## Share an agent directly
 
-1. In **Rooms → My agents**, choose **Chat** to test your own agent before adding it to any group. It uses the normal review inbox.
+1. In **Chats → My agents**, choose **Chat** to test your own agent before adding it to any group. It uses the normal review inbox.
 2. Choose **Share**, enter another registered user’s mobile number and tap **Send agent**. Check the number first. Direct access stays in effect and this release has no revoke button.
-3. The recipient opens your human DM and taps **Chat with agent**. They can also use **Rooms → New DM**. Both routes reopen their own private thread.
+3. The recipient opens your human DM and taps **Chat with agent**. They can also use **Chats → New chat**. Both routes reopen their own private thread.
 
 Sharing grants chat access only. Each person's history and private notes stay in their own thread. Only the owner can share the agent. Copying a card’s text grants no access.
 
 ## Private agent conversations
 
-1. As Rahul, open **Rooms → New DM → Chat with @Society**. The same shortcut is in Gulmohar Heights under **Room info**. Each resident has one thread per agent across all shared groups.
+1. As Rahul, open **Chats → New chat → Chat with @Society**. The same shortcut is in Gulmohar Heights under **Group info**. Each resident has one thread per agent across all shared groups.
 2. As Priya, open **Inbox → Notes** in Gulmohar Heights. Choose Rahul’s private chat under **Note destination**. Check the eight-character chat reference if names repeat. Add “Your renovation documents were received. Inspection is pending.” Use only synthetic information.
 3. As Rahul, ask “What is the status of my renovation documents?” without a mention. The DM can use the personal note. A group mention cannot. The agent uses global knowledge and up to five prior exchanges from this private thread, with no group discussion.
 4. Ask to book the clubhouse. Priya sees the escalated request and its summary in her inbox. The response returns to Rahul’s private thread. The owner can see which residents opened a DM and manage their notes, but cannot browse the DM transcript.
 
 Owners and direct recipients can start and send messages without a group. Other users need at least one current group with the agent. If access ends, the resident can still read previous replies. The local demo uses mock authentication and plaintext storage.
 
-## Create a room with co-owners
+## Create a group with multiple admins
 
-1. Sign in as Rahul. Use the back arrow to open **Rooms → + New room**. Name it Festival Committee and select **Create room**. A room can start without agents.
-2. Tap **Room info**. Add Priya by entering 9000000001 and tap **Make owner** next to her name. Repeat for Arjun at 9000000004.
-3. In Priya’s browser, open Rooms and choose Festival Committee. Use **Refresh** if the list was already open. In **Room info**, choose **Add agent** to add @Society. Arjun can do the same with @Maintenance. Only the agent’s owner can add or remove it.
-4. Ask each agent a question. The inbox combines that agent’s reviews across rooms and labels each with its origin. A review reply goes to the original room. Open **Inbox → Notes** from a room containing your agent to manage global or room-specific facts.
+1. Sign in as Rahul. Open **Chats → New group**. Name it Festival Committee and select **Create group**. A group can start without agents.
+2. Tap **Group info**. Add Priya by entering 9000000001 and tap **Make group admin** next to her name. Repeat for Arjun at 9000000004.
+3. In Priya’s browser, open Chats and choose Festival Committee. Use **Refresh chats** if the list was already open. In **Group info**, choose **Add agent** to add @Society. Arjun can do the same with @Maintenance. Only the agent’s owner can add or remove it.
+4. Ask each agent a question. The inbox combines that agent’s reviews across groups and labels each with its origin. A review reply goes to the original group. Open **Inbox → Notes** from a group containing your agent to manage global or group-specific facts.
 
-Any owner can rename the room, add registered people, remove members or promote them. Only an owner can step down voluntarily. Other owners cannot remove or demote them. The last owner must promote someone else first. Leaving or stepping down detaches your agents in that room. Resolve pending reviews and wait for active runs before detaching an agent. Removing a member closes their live room connections.
+Any group admin can rename the group, add registered people, remove members or promote them. Only an admin can step down voluntarily. Other admins cannot remove or demote them. The last admin must promote someone else first. Leaving or stepping down detaches your agents in that group. Resolve pending reviews and wait for active runs before detaching an agent. Removing a member closes their live group connections.
 
-## Two agents in one room
+## Two agents in one group
 
 1. Create a local `.env` beside package.json if needed. Set `DEEPSEEK_API_KEY` there and restart the server. Keep the key private. The server reads the environment first and uses the file for missing variables.
-2. Sign in as Rahul and tap **@Society** or type @ to select the agent. Send “@Society When is the pool open?” and then “@Society What about Monday?” Replies carry an AI label and link to the original question.
+2. Sign in as Rahul and type `@` to select **@Society**. Send “@Society When is the pool open?” and then “@Society What about Monday?” Replies carry an AI label and link to the original question.
 3. Ask about gym and clubhouse hours, visitor parking, garbage collection, quiet hours or the maintenance office. Booking requests go to Priya’s inbox for review.
 4. Type `@ma` and press Tab or Enter to complete **@Maintenance**. Ask “@Maintenance When is the repair desk open?” Expect 8 AM to 6 PM daily. Send “@Maintenance The lift in Tower B has stopped. Please send a technician.” Arjun receives the review, and Priya’s inbox stays unchanged.
-5. Try `@Society` and `@Maintenance` together. The composer asks you to pick one. Repeating one handle triggers a single reply. Messages without a supported mention go to the room without calling DeepSeek.
+5. Try `@Society` and `@Maintenance` together. The composer asks you to pick one. Repeating one handle triggers a single reply. Messages without a supported mention go to the group without calling DeepSeek.
 
-The two agents share the room and model. They have separate FAQs, rules, owner notes and conversation history. Owner replies and agent responses are public. An attached detail stays with its original review even if the text mentions another agent. Each demo owner manages one agent.
+The two agents share the group and model. They have separate FAQs, rules, owner notes and conversation history. Owner replies and agent responses are public. An attached detail stays with its original review even if the text mentions another agent. Each demo owner manages one agent.
 
 The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model calls a single decision tool. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
 
@@ -82,9 +88,9 @@ The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint wi
 - **ESCALATE** records a pending request, private summary and draft for approval requests or missing information. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” The secretary receives a private in-app notification.
 - **REFUSE** returns a safe response for prohibited advice or an unrelated question.
 
-DeepSeek receives the display name, the society’s local calendar, agent configuration, applicable active notes, current question and up to five previous exchanges between that resident and this agent in this room.
+DeepSeek receives the display name, the society’s local calendar, agent configuration, applicable active notes, current question and up to five previous exchanges between that resident and this agent in this group.
 
-When someone mentions an agent, the server also checks the preceding 10 group messages. It includes up to 240 characters per eligible message with a display name. Ordinary discussion, other residents’ questions for this agent and public human-reviewed responses can supply context. Automated replies, other agents’ threads, DMs, private drafts and other rooms are excluded from this shared window. The server masks common mobile numbers, emails and URLs in shared excerpts. This is a partial filter. Keep sensitive details out of group chat.
+When someone mentions an agent, the server also checks the preceding 10 group messages. It includes up to 240 characters per eligible message with a display name. Ordinary discussion, other residents’ questions for this agent and public human-reviewed responses can supply context. Automated replies, other agents’ threads, DMs, private drafts and other groups are excluded from this shared window. The server masks common mobile numbers, emails and URLs in shared excerpts. This is a partial filter. Keep sensitive details out of group chat.
 
 Try reporting “The lift in Tower B has stopped working” as Rahul. As Priya, ask “@Maintenance Has this been resolved?” The agent should identify the Tower B lift in the private review summary and ask the manager to verify the status. Public chat cannot serve as a verified source for an answer.
 
@@ -103,15 +109,15 @@ FROM agent_runs ORDER BY id DESC LIMIT 10;
 2. As Priya, open **Inbox → Notes**. Select **All conversations**, enter “The clubhouse closes at 11 PM today for the festival.” Set expiry to tomorrow at midnight in India and save.
 3. Ask again as Rahul. Expect 11 PM today and 9 PM for usual hours. Booking still requires approval. Delete the note to restore normal hours immediately.
 
-**This room** applies to all members of the selected room. **All conversations** applies wherever the selected agent participates. If applicable notes conflict, room notes take priority, then newer notes at the same scope. Leaving expiry blank keeps the note active until deleted. Expired notes remain in SQLite but drop out of the active list and future prompts.
+**This group** applies to all members of the selected group. **All conversations** applies wherever the selected agent participates. If applicable notes conflict, group notes take priority, then newer notes at the same scope. Leaving expiry blank keeps the note active until deleted. Expired notes remain in SQLite but drop out of the active list and future prompts.
 
 Only the owner can manage notes. DeepSeek receives the text, and public answers may repeat the facts. Never put credentials or sensitive personal details in a note. Previous public replies remain in history.
 
 ## Review a request
 
 1. Sign in as Rahul in one browser profile and Priya in another. Rahul sends `@Society Can I book the clubhouse on Saturday?`. A holding message appears under his question.
-2. Rahul can choose **Add details** on the pending message to attach a time slot. These follow-ups are public in the room. Ordinary mentions still work independently.
-3. Priya opens **Inbox** in the room header. The pending count updates live. Only the agent owner can fetch the question, context summary, suggested response and follow-ups together in the inbox.
+2. Rahul can choose **Add details** on the pending message to attach a time slot. These follow-ups are public in the group. Ordinary mentions still work independently.
+3. Priya opens **Inbox** in the group header. The pending count updates live. Only the agent owner can fetch the question, context summary, suggested response and follow-ups together in the inbox.
 4. **Approve** sends the stored suggestion. Edit the suggestion directly to change the button to **Approve & send**. Both display the agent and the approving human. **Reply** starts blank and sends as the owner. For approval requests, **Decline** opens an editable rejection. **Decline & send** closes the request and identifies who declined it. All actions publish the exact selected text without another model call.
 5. The response quotes the original question. Priya can check **Resolved** for the decision. A second attempt gets HTTP 409. The demo records an approval message only and has no reservation calendar.
 

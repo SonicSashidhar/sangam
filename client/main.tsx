@@ -1,3 +1,4 @@
+import { Icon, Portrait, chatDate } from "./chat-ui";
 import { AgentChatButton } from "./agents";
 import { RoomList, RoomSettings } from "./rooms";
 import { DirectInvite, MessageText, JoinInvite } from "./invites";
@@ -19,68 +20,6 @@ import {
 } from "../src/chat";
 import "./style.css";
 
-// Draw the society illustration without downloading an image.
-function Society() {
-  return (
-    <svg viewBox="0 0 180 116" aria-hidden="true">
-      <ellipse cx="90" cy="108" rx="84" ry="5" fill="#dedccc" />
-      <circle cx="132" cy="26" r="20" fill="#ffc45d" />
-      <g
-        stroke="#234b40"
-        stroke-width="2.4"
-        stroke-linejoin="round"
-        stroke-linecap="round"
-      >
-        {[30, 100, 65].map((x, i) => {
-          const top = i === 2 ? 12 : 36;
-          return (
-            <g key={x}>
-              <rect
-                x={x}
-                y={top}
-                width="50"
-                height={106 - top}
-                fill={i === 2 ? "#ffdfa4" : "#f9b084"}
-              />
-              <rect
-                x={x - 3}
-                y={top - 3}
-                width="56"
-                height="7"
-                rx="2"
-                fill="#fff5d7"
-              />
-              {[0, 1, 2].map((row) => (
-                <g key={row}>
-                  {[10, 30].map((dx) => (
-                    <rect
-                      key={dx}
-                      x={x + dx}
-                      y={top + 12 + row * 20}
-                      width="10"
-                      height="11"
-                      rx="1"
-                      fill="#519688"
-                    />
-                  ))}
-                </g>
-              ))}
-            </g>
-          );
-        })}
-        <path d="M80 106V84h20v22M90 84v22" fill="#267361" />
-        <path d="M74 79h32v7H74z" fill="#ee8155" />
-        {[23, 157].map((x) => (
-          <g key={x}>
-            <ellipse cx={x} cy="76" rx="15" ry="22" fill="#91be70" />
-            <path d={"M" + x + " 77v29m0-17 6-7"} />
-          </g>
-        ))}
-        <path d="M9 106h162" />
-      </g>
-    </svg>
-  );
-}
 const format = new Intl.DateTimeFormat("en-IN", {
   hour: "numeric",
   minute: "2-digit",
@@ -101,6 +40,10 @@ function App() {
   if (!user) return <Account done={set} />;
   return <Workspace key={user.id} me={user} change={set} refresh={refresh} />;
 }
+type ChatPreview = Pick<
+  Message,
+  "room" | "seq" | "time" | "sender" | "name" | "text"
+>;
 type Session = {
   me: User;
   change: (user: User | null) => void;
@@ -119,6 +62,15 @@ function Workspace(props: Session) {
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
   }, []);
+  const [wide, resize] = useState(
+    () => matchMedia("(min-width: 900px)").matches,
+  );
+  useEffect(() => {
+    const media = matchMedia("(min-width: 900px)");
+    const update = () => resize(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [selected, select] = useState(
     sessionStorage.getItem(storage) ?? demoRoom,
   );
@@ -128,11 +80,57 @@ function Workspace(props: Session) {
   const [profile, show] = useState(false);
   // Reload after changes, including those made by a different owner.
   const reload = () => bump((v) => v + 1);
-  // Clear stale membership data before opening a different room.
+  const room = rooms?.find((r) => r.id === selected);
+  const listOnly = !!rooms && !room && !profile && !invite && !failed;
+  // Read only previews when no chat is open and refresh on reconnection.
+  useEffect(() => {
+    if (!listOnly) return;
+    const stream = new EventSource("/events?list=1");
+    stream.addEventListener("preview", (e) =>
+      updatePreview(JSON.parse(e.data)),
+    );
+    stream.addEventListener("logout", () => change(null));
+    let connected = false;
+    stream.onopen = () => {
+      if (connected) reload();
+      connected = true;
+    };
+    stream.onerror = () => {
+      if (stream.readyState === EventSource.CLOSED) props.refresh();
+    };
+    return () => stream.close();
+  }, [listOnly]);
+  // Refresh the directory only for a newly discovered conversation.
+  const known = useRef(rooms);
+  known.current = rooms;
+  // Keep the most recent preview for each conversation.
+  function updatePreview(m: ChatPreview) {
+    if (!known.current?.some((r) => r.id === m.room)) {
+      reload();
+      return;
+    }
+    set((rows) => {
+      const row = rows?.find((r) => r.id === m.room);
+      if (!rows || !row || m.time < (row.lastTime ?? 0)) return rows;
+      return [
+        {
+          ...row,
+          last: m.text.slice(0, 90),
+          lastTime: m.time,
+          lastSender: m.sender,
+          lastName: m.name,
+          firstSeq: row.firstSeq ?? m.seq,
+        },
+        ...rows.filter((r) => r !== row),
+      ];
+    });
+  }
+  // Keep the sidebar mounted when switching between known chats.
   function open(id: string) {
     sessionStorage.setItem(storage, id);
     select(id);
-    set(undefined);
+    if (id && rooms?.some((r) => r.id === id)) return;
+    if (id) set(undefined);
     reload();
   }
   useEffect(() => {
@@ -158,10 +156,10 @@ function Workspace(props: Session) {
   if (failed)
     return (
       <main class="account">
-        <button onClick={reload}>Retry loading rooms</button>
+        <button onClick={reload}>Retry loading chats</button>
       </main>
     );
-  if (!rooms) return <main class="account">Opening rooms…</main>;
+  if (!rooms) return <main class="account">Opening chats…</main>;
   if (invite)
     return (
       <JoinInvite
@@ -174,31 +172,29 @@ function Workspace(props: Session) {
         }}
       />
     );
-  const room = rooms.find((r) => r.id === selected);
-  if (!room) {
-    if (profile)
-      return (
-        <Account
-          user={me}
-          back={() => show(false)}
-          done={(u) => {
-            show(false);
-            change(u);
-          }}
-        />
-      );
-    return (
-      <RoomList
-        rooms={rooms}
-        me={me}
-        open={open}
-        refresh={reload}
-        profile={() => show(true)}
-      />
-    );
-  }
-  return (
+  const sidebar = profile ? (
+    <Account
+      user={me}
+      back={() => show(false)}
+      done={(u) => {
+        show(false);
+        change(u);
+      }}
+    />
+  ) : (
+    <RoomList
+      active={room?.id}
+      rooms={rooms}
+      me={me}
+      open={open}
+      refresh={reload}
+      profile={() => show(true)}
+    />
+  );
+  const conversation = room ? (
     <Chat
+      wide={wide}
+      updatePreview={updatePreview}
       {...props}
       key={room.id}
       room={room}
@@ -207,6 +203,19 @@ function Workspace(props: Session) {
       reload={reload}
       home={() => open("")}
     />
+  ) : null;
+  return (
+    <div class={wide ? "workspace" : "singlePane"}>
+      {(wide || !conversation) && <aside>{sidebar}</aside>}
+      {conversation ??
+        (wide && (
+          <section class="welcome">
+            <Portrait name="Sangam" />
+            <h2>Sangam</h2>
+            <p>Select a chat or start a new one.</p>
+          </section>
+        ))}
+    </div>
   );
 }
 // Keep the room history, draft and live connection together for one resident.
@@ -216,12 +225,16 @@ function Chat({
   refresh,
   room,
   owned,
+  updatePreview,
+  wide,
   open,
   reload,
   home,
 }: Session & {
   room: Room;
   owned: Room[];
+  wide: boolean;
+  updatePreview: (m: ChatPreview) => void;
   open: (id: string) => void;
   reload: () => void;
   home: () => void;
@@ -235,7 +248,6 @@ function Chat({
   const [closedDetail, markClosed] = useState(false);
   const [inviteError, reportInvite] = useState("");
   const [detail, attach] = useState<Message | null>(null);
-  const [profile, show] = useState(false);
   const [messages, set] = useState<Message[]>([]);
   const [state, status] = useState("Connecting");
   const [draft, type] = useState("");
@@ -244,21 +256,29 @@ function Chat({
   const [olderError, warn] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const [away, scrollAway] = useState(false);
   const anchor = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
   // Subscribe to room events for the lifetime of this chat.
   useEffect(() => {
-    const stream = new EventSource("/events" + suffix);
+    const stream = new EventSource(
+      "/events" + suffix + (wide ? (suffix ? "&" : "?") + "previews=1" : ""),
+    );
+    stream.addEventListener("preview", (e) =>
+      updatePreview(JSON.parse(e.data)),
+    );
     stream.addEventListener("room", reload);
     stream.addEventListener("removed", () => {
       stream.close();
       home();
     });
     stream.addEventListener("inbox", (e) => signalInbox(JSON.parse(e.data)));
-    // Mark the room connected when the event stream opens.
+    // Refresh membership when a dropped stream reconnects.
+    let connected = false;
     stream.onopen = () => {
       status("Connected");
-      reload();
+      if (connected) reload();
+      connected = true;
     };
     // Recheck the session if the browser stops reconnecting.
     stream.onerror = () => {
@@ -288,6 +308,7 @@ function Chat({
     // Merge live messages without duplicating a send acknowledgement.
     stream.onmessage = (e) => {
       const m: Message = JSON.parse(e.data);
+      if (wide) updatePreview(m);
       set((prev) =>
         prev.some((x) => key(x) === key(m))
           ? prev
@@ -302,7 +323,7 @@ function Chat({
       );
     };
     return () => stream.close();
-  }, []);
+  }, [wide]);
   // Keep the reading position stable when earlier messages load.
   useLayoutEffect(() => {
     const el = list.current;
@@ -311,7 +332,7 @@ function Chat({
       el.scrollTop += el.scrollHeight - anchor.current;
       anchor.current = 0;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
-  }, [messages, pending, inbox, profile, settings]);
+  }, [messages, pending, inbox, settings]);
   // Fetch the page preceding the oldest visible message.
   async function older() {
     try {
@@ -337,8 +358,9 @@ function Chat({
   const partial = draft.match(/(?:^|\s)(@\w*)$/)?.[1];
   const addressed = targets(draft, agents);
   const multiple = !detail && addressed.length > 1;
-  const suggestions =
-    partial && !detail && !pending
+  const suggestions = multiple
+    ? addressed
+    : partial && !detail && !pending
       ? agents.filter(
           (a) =>
             a.handle.toLowerCase().startsWith(partial.toLowerCase()) &&
@@ -347,6 +369,7 @@ function Chat({
       : [];
   // Complete a partial handle or switch the addressed agent without losing the question.
   function mention(handle: string) {
+    if (!multiple && !partial) return;
     const next = multiple
       ? handle +
         " " +
@@ -356,13 +379,7 @@ function Chat({
             draft,
           )
           .trimStart()
-      : partial
-        ? draft.slice(0, -partial.length) + handle + " "
-        : addressed.length === 1
-          ? draft.replace(mentionPattern(addressed[0].handle), (m) =>
-              m.replace(/@\w+/, handle),
-            )
-          : handle + " " + draft;
+      : draft.slice(0, -partial!.length) + handle + " ";
     if (next.length <= limit) type(next);
     input.current?.focus();
   }
@@ -402,7 +419,7 @@ function Chat({
       if (res.status === 403 && m.text.includes("#/join/")) {
         busy(null);
         reportInvite(
-          "Only an owner can send an active invite in the intended recipient’s DM.",
+          "Only a group admin can send an active invite in the intended recipient’s DM.",
         );
         return;
       }
@@ -446,29 +463,19 @@ function Chat({
         refresh={refresh}
       />
     );
-  if (profile)
-    return (
-      <Account
-        user={me}
-        back={() => show(false)}
-        done={(u) => {
-          show(false);
-          change(u);
-        }}
-      />
-    );
   return (
-    <main>
+    <main class="conversation">
       <header>
-        <button class="toRooms" aria-label="Rooms" onClick={home}>
-          ←
+        <button class="toRooms" aria-label="Chats" onClick={home}>
+          <Icon name="back" />
         </button>
+        <Portrait name={room.name} />
         <div class="roomTitle">
           <h1>
             {room.agentChat || room.direct ? (
               room.name
             ) : (
-              <button onClick={() => manage(true)} title="Room info">
+              <button onClick={() => manage(true)} title="Group info">
                 {room.name}
               </button>
             )}
@@ -482,7 +489,7 @@ function Chat({
               "Direct message"
             ) : (
               <button class="infoLink" onClick={() => manage(true)}>
-                Room info
+                Group info
               </button>
             )}
           </small>
@@ -497,8 +504,8 @@ function Chat({
           </button>
         )}
       </header>
-      <nav>
-        {room.direct && (
+      {room.direct && owned.length > 0 && (
+        <nav>
           <DirectInvite
             groups={owned}
             direct={room.id}
@@ -508,21 +515,8 @@ function Chat({
               input.current?.focus();
             }}
           />
-        )}
-        {room.agentChat && <span>AI · No @mention needed</span>}
-        {agents.map((a) => (
-          <button
-            class="ask"
-            disabled={!!pending || !!detail}
-            onClick={() => mention(a.handle)}
-          >
-            {a.handle}
-          </button>
-        ))}
-        <button aria-label="My profile" onClick={() => show(true)}>
-          {me.name} · Profile
-        </button>
-      </nav>
+        </nav>
+      )}
       <div
         class="list"
         ref={list}
@@ -530,9 +524,10 @@ function Chat({
           const el = e.currentTarget;
           follow.current =
             el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+          scrollAway(!follow.current);
         }}
       >
-        {messages[0]?.seq > 1 && (
+        {room.firstSeq != null && messages[0]?.seq > room.firstSeq && (
           <button class="older" onClick={older}>
             {olderError
               ? "Retry loading earlier messages"
@@ -541,7 +536,7 @@ function Chat({
         )}
         {!messages.length && (
           <section>
-            <Society />
+            <Portrait name={room.name} />
             <h2>
               {room.direct || room.agentChat
                 ? "Start a conversation"
@@ -549,7 +544,7 @@ function Chat({
             </h2>
             <p>
               {room.agentChat
-                ? "Ask here without posting to your group. Only this conversation is used for chat history."
+                ? "Ask a question here without an @mention."
                 : room.direct
                   ? "Only the two of you can see this chat."
                   : agents.length
@@ -557,8 +552,8 @@ function Chat({
                       agents.map((a) => a.handle).join(" or ") +
                       "."
                     : room.role === "owner"
-                      ? "Open Room info to add people and agents."
-                      : "Say hello to your room."}
+                      ? "Open Group info to add people and agents."
+                      : "Say hello to your group."}
             </p>
             <button
               disabled={!!pending}
@@ -587,26 +582,38 @@ function Chat({
               {(!i ||
                 new Date(messages[i - 1].time).toDateString() !==
                   new Date(m.time).toDateString()) && (
-                <div class="day">
-                  {new Date(m.time).toLocaleDateString("en-IN", {
-                    month: "short",
-                    day: "numeric",
-                  })}
-                </div>
+                <div class="day">{chatDate(m.time)}</div>
               )}
               <article
+                tabIndex={-1}
+                id={"msg-" + m.seq}
                 class={m.agent ? "agent" : m.sender === me.id ? "mine" : ""}
               >
-                <b>
-                  {m.name}
-                  {m.agent && <em>AI</em>}
-                </b>
+                {(m.agent ||
+                  (!room.direct && !room.agentChat && m.sender !== me.id) ||
+                  m.reviewer) && (
+                  <b>
+                    {m.name}
+                    {m.agent && <em>AI</em>}
+                  </b>
+                )}
                 {m.replyTo && (
-                  <div class="quote">
+                  <button
+                    class="quote"
+                    disabled={!messages.some((q) => q.seq === m.replyTo)}
+                    title="Go to original message"
+                    onClick={() => {
+                      const original = document.getElementById(
+                        "msg-" + m.replyTo,
+                      );
+                      original?.scrollIntoView({ block: "center" });
+                      original?.focus({ preventScroll: true });
+                    }}
+                  >
                     {messages.find((q) => q.seq === m.replyTo)?.text ||
                       m.quote ||
                       "Earlier question"}
-                  </div>
+                  </button>
                 )}
                 <MessageText text={m.text} />
                 {room.direct && m.shareAgent && (
@@ -647,6 +654,18 @@ function Chat({
         </div>
       </div>
       <footer>
+        {away && (
+          <button
+            class="down"
+            aria-label="Jump to latest message"
+            onClick={() => {
+              const el = list.current;
+              if (el) el.scrollTop = el.scrollHeight;
+            }}
+          >
+            <Icon name="down" />
+          </button>
+        )}
         {room.agentChat && (
           <div class="groupHint">
             The agent owner can see your name and any requests sent for review.
@@ -673,11 +692,15 @@ function Chat({
         )}
         {inviteError && <div role="alert">{inviteError}</div>}
         {multiple && <div role="alert">Mention one agent at a time.</div>}
-        {suggestions.map((a) => (
-          <button class="suggest" onClick={() => mention(a.handle)}>
-            {a.handle} · {a.name}
-          </button>
-        ))}
+        {!!suggestions.length && (
+          <div class="suggestions">
+            {suggestions.map((a) => (
+              <button class="suggest" onClick={() => mention(a.handle)}>
+                {multiple ? a.handle : a.handle + " · " + a.name}
+              </button>
+            ))}
+          </div>
+        )}
         {error && (
           <div role="alert">
             Delivery unconfirmed. Retry safely.{" "}

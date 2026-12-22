@@ -12,12 +12,12 @@ test("DM an invitation, preview, and join a group as a member at 360px", async (
   try {
     await login(page, "/", "9000000002");
     await login(recipient, baseURL!);
-    await page.getByLabel("Rooms", { exact: true }).click();
-    await page.getByText("+ New room").click();
-    await page.getByLabel("Room name").fill("Book club");
-    await page.getByText("Create room", { exact: true }).click();
-    await page.getByLabel("Rooms", { exact: true }).click();
-    await page.getByText("New DM").click();
+    await page.getByLabel("Chats", { exact: true }).click();
+    await page.getByText("New group").click();
+    await page.getByLabel("Group name").fill("Book club");
+    await page.getByText("Create group", { exact: true }).click();
+    await page.getByLabel("Chats", { exact: true }).click();
+    await page.getByText("New chat").click();
     await page.getByLabel("Recipient mobile number").fill("9000000001");
     await page.getByText("Start chat").click();
     await expect(page.getByRole("heading", { name: "Priya" })).toBeVisible();
@@ -31,8 +31,8 @@ test("DM an invitation, preview, and join a group as a member at 360px", async (
     );
     await page.getByLabel("Send", { exact: true }).click();
     await expect(page.getByText(/View invitation/)).toBeVisible();
-    await recipient.getByLabel("Rooms", { exact: true }).click();
-    await recipient.getByText("Direct message", { exact: true }).click();
+    await recipient.getByLabel("Chats", { exact: true }).click();
+    await recipient.getByText("Rahul", { exact: true }).click();
     await expect(recipient.locator("article").first()).toContainText(
       "Want to join us?",
     );
@@ -46,7 +46,7 @@ test("DM an invitation, preview, and join a group as a member at 360px", async (
     await expect(
       recipient.getByRole("heading", { name: "Book club" }),
     ).toBeVisible();
-    await recipient.getByText("Room info", { exact: true }).click();
+    await recipient.getByText("Group info", { exact: true }).click();
     await expect(recipient.getByText("Priya (you)")).toBeVisible();
     await expect(recipient.getByText("Invite by link")).toHaveCount(0);
     expect(
@@ -66,7 +66,7 @@ test("a new account can register from a copied link before confirming", async ({
   });
   try {
     await login(page, "/");
-    await page.getByText("Room info", { exact: true }).click();
+    await page.getByText("Group info", { exact: true }).click();
     await page.getByText("Invite by link").click();
     await page.getByLabel("Invitee mobile number").fill("9000000077");
     await page.getByText("Get link").click();

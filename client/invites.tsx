@@ -9,7 +9,7 @@ export async function submit(path: string, body: object, method = "POST") {
     body: JSON.stringify(body),
   });
   const result = await res.json();
-  if (!res.ok) throw Error(result.error || "Couldn’t update the room.");
+  if (!res.ok) throw Error(result.error || "Couldn’t update the group.");
   return result;
 }
 
@@ -109,7 +109,7 @@ export function ExternalInvite({ room }: { room: Room }) {
         onClick={async () => {
           if (
             !confirm(
-              "Revoke all unused invitations for this room, including those sent by other owners?",
+              "Revoke all unused invitations for this group, including those sent by other group admins?",
             )
           )
             return;

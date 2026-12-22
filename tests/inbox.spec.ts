@@ -31,7 +31,7 @@ test("agent DM uses personal notes and returns reviews only to the resident", as
   try {
     await login(page, url);
     await login(resident, url, "9000000002");
-    await resident.getByText("Room info", { exact: true }).click();
+    await resident.getByText("Group info", { exact: true }).click();
     await resident.getByText("Chat with @Society", { exact: true }).click();
     await expect(
       resident.getByRole("heading", { name: "Society Sahayak" }),
@@ -62,8 +62,8 @@ test("agent DM uses personal notes and returns reviews only to the resident", as
     await resident.screenshot({ path: "test-results/agent-dm.png" });
     await page.getByLabel("Back to chat").click();
     await expect(page.locator("article")).toHaveCount(0);
-    await resident.getByLabel("Rooms", { exact: true }).click();
-    await resident.getByText("New DM", { exact: true }).click();
+    await resident.getByLabel("Chats", { exact: true }).click();
+    await resident.getByText("New chat", { exact: true }).click();
     await resident.getByText("Chat with @Society", { exact: true }).click();
     await expect(resident.getByText(/Approved by Priya/)).toBeVisible();
     expect(
@@ -214,7 +214,7 @@ test("owner adds and removes a room note at 360px", async ({ page }) => {
   await page.getByText("Save note").click();
   await expect(page.getByText("Note saved.")).toBeVisible();
   const card = page.locator("article").filter({ hasText: text });
-  await expect(card).toContainText("This room");
+  await expect(card).toContainText("This group");
   await expect(card).toContainText(/11:59/);
   expect(
     await page.locator(".reviews").evaluate((el) => el.scrollWidth),
@@ -299,7 +299,7 @@ test("create a private agent with a manual handle and add it to a group", async 
   try {
     await page.setViewportSize({ width: 360, height: 640 });
     await login(page, url);
-    await page.getByLabel("Rooms", { exact: true }).click();
+    await page.getByLabel("Chats", { exact: true }).click();
     await page.getByText("My agents").click();
     await page.getByText("+ New agent").click();
     await page.getByLabel("Name", { exact: true }).fill("Study Desk");
@@ -324,9 +324,9 @@ test("create a private agent with a manual handle and add it to a group", async 
     await page.getByLabel("Configure @StudyDesk").click();
     await expect(page.getByLabel("Answer 1")).toHaveValue("Tuesday at 4 PM.");
     await page.getByLabel("Back to my agents").click();
-    await page.getByLabel("Back to rooms").click();
+    await page.getByLabel("Back to chats").click();
     await page.getByText("Gulmohar Heights", { exact: true }).click();
-    await page.getByText("Room info", { exact: true }).click();
+    await page.getByText("Group info", { exact: true }).click();
     await page.getByText("Add agent", { exact: true }).click();
     await expect(page.getByText("Chat with @StudyDesk")).toBeVisible();
     await page.getByText("Chat with @StudyDesk").click();
@@ -360,7 +360,7 @@ test("owner tests and shares an unpublished agent with a private DM at 360px", a
     await page.setViewportSize({ width: 360, height: 640 });
     await login(page, url, "9000000002");
     await login(recipient, url);
-    await page.getByLabel("Rooms", { exact: true }).click();
+    await page.getByLabel("Chats", { exact: true }).click();
     await page.getByText("My agents").click();
     await page.getByText("+ New agent").click();
     await page.getByLabel("Name", { exact: true }).fill("Study Desk");
@@ -376,15 +376,15 @@ test("owner tests and shares an unpublished agent with a private DM at 360px", a
     await expect(page.locator("article.agent")).toContainText(
       "Class starts at noon.",
     );
-    await page.getByLabel("Rooms", { exact: true }).click();
+    await page.getByLabel("Chats", { exact: true }).click();
     await page.getByText("My agents").click();
     await page.getByRole("button", { name: "Share", exact: true }).click();
     await page.getByLabel("Recipient mobile number").fill("9000000001");
     await page.screenshot({ path: "test-results/share-agent.png" });
     await page.getByText("Send agent").click();
     await expect(page.getByText("Shared @StudyDesk")).toBeVisible();
-    await recipient.getByLabel("Rooms", { exact: true }).click();
-    await recipient.getByText("Direct message", { exact: true }).click();
+    await recipient.getByLabel("Chats", { exact: true }).click();
+    await recipient.getByText("Rahul", { exact: true }).click();
     await expect(recipient.getByText("Chat with agent")).toBeVisible();
     await recipient.screenshot({ path: "test-results/agent-card.png" });
     await recipient.getByText("Chat with agent").click();
@@ -397,8 +397,8 @@ test("owner tests and shares an unpublished agent with a private DM at 360px", a
     await expect(recipient.locator("article.agent")).toContainText(
       "Class starts at noon.",
     );
-    await recipient.getByLabel("Rooms", { exact: true }).click();
-    await recipient.getByText("New DM", { exact: true }).click();
+    await recipient.getByLabel("Chats", { exact: true }).click();
+    await recipient.getByText("New chat", { exact: true }).click();
     await recipient.getByText("Chat with @StudyDesk").click();
     await expect(
       recipient.getByText("Class time?", { exact: true }),

@@ -1647,3 +1647,53 @@ test("private agents allow owner tests and recipient-only DM shares without grou
     /Owner response/,
   );
 });
+
+test("list streams get bounded previews only for current memberships", async (t) => {
+  const app = createApp();
+  const cookies = await login(app, "9000000002"),
+    owner = await login(app);
+  const url = await app.listen({ port: 0, host: "127.0.0.1" });
+  t.after(() => {
+    app.server.closeAllConnections();
+    return app.close();
+  });
+  const response = await fetch(url + "/events?list=1", {
+    headers: { cookie: "sangam=" + cookies.sangam },
+    signal: AbortSignal.timeout(3000),
+  });
+  const reader = response
+    .body!.pipeThrough(new TextDecoderStream())
+    .getReader();
+  try {
+    const { id } = (
+      await app.inject({
+        method: "POST",
+        url: "/rooms",
+        cookies: owner,
+        payload: { name: "Private" },
+      })
+    ).json();
+    // Publish an inaccessible message before the visible one to check the entire stream.
+    for (const [path, text] of [
+      ["?room=" + id, "private"],
+      ["", "x".repeat(90) + "truncated"],
+    ]) {
+      await app.inject({
+        method: "POST",
+        url: "/messages" + path,
+        cookies: owner,
+        payload: { id: crypto.randomUUID(), text },
+      });
+    }
+    let data = "";
+    while (!data.includes("event: preview") || !data.endsWith("\n\n")) {
+      const part = await reader.read();
+      if (part.done) throw Error("Stream closed");
+      data += part.value;
+    }
+    assert.doesNotMatch(data, /private|truncated|snapshot|event: inbox/);
+    assert.match(data, /x{90}/);
+  } finally {
+    await reader.cancel();
+  }
+});

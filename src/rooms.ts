@@ -47,11 +47,9 @@ export function registerRooms(
       agent = req.body?.agent;
     const target = typeof agent === "string" && available(user, agent);
     if (!target)
-      return reply
-        .code(403)
-        .send({
-          error: "Ask the owner to share this agent or join a group with it.",
-        });
+      return reply.code(403).send({
+        error: "Ask the owner to share this agent or join a group with it.",
+      });
     const existing = db
       .prepare(
         "SELECT room AS id FROM agent_chats WHERE resident=? AND agent=?",
@@ -132,7 +130,7 @@ export function registerRooms(
       if (typeof room !== "string" || role(room, owner) !== "owner")
         return reply
           .code(403)
-          .send({ error: "Only room owners can invite people." });
+          .send({ error: "Only group admins can invite people." });
       const recipient =
         typeof direct === "string" ? peer(direct, owner)?.phone : phone;
       if (typeof recipient !== "string" || !/^[6-9]\d{9}$/.test(recipient))
@@ -190,7 +188,7 @@ export function registerRooms(
     changed(room);
     return { id: room };
   });
-  // Restrict routing to agents actually present in this room.
+  // Restrict routing to agents actually present in this group.
   function hasAgent(room: string, agent: AgentId) {
     return !!db
       .prepare("SELECT 1 FROM room_agents WHERE room=? AND agent=?")
@@ -228,9 +226,10 @@ export function registerRooms(
    (SELECT agent FROM agent_chats WHERE room=r.id) AS agentChat,
    (SELECT count(*) FROM memberships WHERE room=r.id) AS people,
    (SELECT json_group_array(agent) FROM room_agents WHERE room=r.id) AS agents,
-   (SELECT substr(text,1,90) FROM messages WHERE room=r.id ORDER BY seq DESC LIMIT 1) AS last
-   FROM rooms r JOIN memberships m ON m.room=r.id LEFT JOIN direct_chats d ON d.room=r.id LEFT JOIN users peer ON peer.id=CASE WHEN d.first_id=m.user THEN d.second_id ELSE d.first_id END WHERE m.user=?
-   ORDER BY coalesce((SELECT time FROM messages WHERE room=r.id ORDER BY seq DESC LIMIT 1),r.created) DESC`,
+   substr(latest.text,1,90) AS last,latest.time AS lastTime,latest.sender AS lastSender,coalesce(author.name,bot.name) AS lastName,
+   (SELECT min(seq) FROM messages WHERE room=r.id) AS firstSeq
+   FROM rooms r JOIN memberships m ON m.room=r.id LEFT JOIN messages latest ON latest.seq=(SELECT max(seq) FROM messages WHERE room=r.id) LEFT JOIN users author ON author.id=latest.sender LEFT JOIN agents bot ON bot.id=latest.agent LEFT JOIN direct_chats d ON d.room=r.id LEFT JOIN users peer ON peer.id=CASE WHEN d.first_id=m.user THEN d.second_id ELSE d.first_id END WHERE m.user=?
+   ORDER BY coalesce(latest.time,r.created) DESC`,
       )
       .all(req.account!.id)
       .map((row) => ({
@@ -246,7 +245,7 @@ export function registerRooms(
     if (!name)
       return reply
         .code(400)
-        .send({ error: "Enter a room name of up to 60 characters." });
+        .send({ error: "Enter a group name of up to 60 characters." });
     const id = crypto.randomUUID();
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -282,7 +281,7 @@ export function registerRooms(
         .code(403)
         .send({ error: "Direct chat participants are fixed." });
     if (!current || (current !== "owner" && action !== "leave"))
-      return reply.code(403).send({ error: "Only room owners can do that." });
+      return reply.code(403).send({ error: "Only group admins can do that." });
     const target = typeof value === "string" ? value : "";
     if (action === "revokeInvites") {
       db.prepare("DELETE FROM invites WHERE room=?").run(room);
@@ -290,7 +289,7 @@ export function registerRooms(
     } else if (action === "rename") {
       const name = nameOf(target);
       if (!name)
-        return reply.code(400).send({ error: "Enter a valid room name." });
+        return reply.code(400).send({ error: "Enter a valid group name." });
       db.prepare("UPDATE rooms SET name=? WHERE id=?").run(name, room);
     } else if (action === "add") {
       if (!/^[6-9]\d{9}$/.test(target))
@@ -309,7 +308,7 @@ export function registerRooms(
           .prepare("INSERT OR IGNORE INTO memberships VALUES(?,?,'member')")
           .run(room, account.id).changes
       )
-        return reply.code(409).send({ error: "Already in this room." });
+        return reply.code(409).send({ error: "Already in this group." });
       db.prepare("DELETE FROM invites WHERE room=? AND phone=?").run(
         room,
         target,
@@ -369,7 +368,7 @@ export function registerRooms(
           .get(room, user, action, target)
       )
         return reply.code(409).send({
-          error: "Finish your agent’s active requests in this room first.",
+          error: "Finish your agent’s active requests in this group first.",
         });
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -395,7 +394,7 @@ export function registerRooms(
         db.exec("ROLLBACK");
         throw e;
       }
-    } else return reply.code(400).send({ error: "Unknown room action." });
+    } else return reply.code(400).send({ error: "Unknown group action." });
     changed(room);
     return { ok: true };
   });

@@ -80,7 +80,7 @@ test("register, rename, log out and return to a saved profile", async ({
   await login(page, "/", "9000000033");
   await page.getByLabel("Display name").fill("Nisha");
   await page.getByRole("button", { name: "Enter chat" }).click();
-  await expect(page.getByText(/No rooms yet/)).toBeVisible();
+  await expect(page.getByText(/No chats yet/)).toBeVisible();
   await page.getByRole("button", { name: "My profile" }).click();
   await expect(page.getByLabel("Mobile number")).toHaveAttribute(
     "readonly",
@@ -88,12 +88,12 @@ test("register, rename, log out and return to a saved profile", async ({
   );
   await page.getByLabel("Display name").fill("Nisha K");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Nisha K · Profile")).toBeVisible();
+  await expect(page.getByTitle("Nisha K · Profile")).toBeVisible();
   await page.getByRole("button", { name: "My profile" }).click();
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByLabel("Mobile number")).toBeEditable();
   await login(page, "/", "9000000033");
-  await expect(page.getByText("Nisha K · Profile")).toBeVisible();
+  await expect(page.getByTitle("Nisha K · Profile")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     360,
   );
@@ -107,6 +107,7 @@ test("logging out closes the same session in a second tab", async ({
   const second = await context.newPage();
   await second.goto("/");
   await expect(second.getByText("Connected")).toBeVisible();
+  await page.getByLabel("Chats", { exact: true }).click();
   await page.getByRole("button", { name: "My profile" }).click();
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(second.getByLabel("Mobile number")).toBeEditable();

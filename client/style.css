@@ -33,20 +33,11 @@ header {
   color: white;
   background: #11493b;
 }
-.avatar {
-  width: 52px;
-  height: 52px;
-  display: grid;
-  place-items: center;
-  background: #fff1c8;
-  border-radius: 50%;
-}
+
 svg {
   display: block;
 }
-.avatar svg {
-  width: 90%;
-}
+
 h1 {
   font-size: clamp(16px, 5vw, 20px);
   margin: 0;
@@ -91,8 +82,7 @@ button:disabled {
   overflow: auto;
   flex: 1;
   padding: 12px 16px;
-  background-image: radial-gradient(#e7e5d8 0.8px, transparent 0.8px);
-  background-size: 16px 16px;
+  background: #f3f0e9;
   overflow-anchor: none;
 }
 section {
@@ -103,9 +93,7 @@ section {
   justify-content: center;
   min-height: 100%;
 }
-section svg {
-  width: 170px;
-}
+
 h2 {
   margin: 16px 0 5px;
   font-size: 22px;
@@ -139,7 +127,7 @@ article {
   width: fit-content;
   max-width: 85%;
   background: white;
-  border-radius: 4px 16px 16px;
+  border-radius: 3px 12px 12px;
   padding: 8px 13px;
   margin: 8px 0;
   white-space: pre-wrap;
@@ -149,8 +137,8 @@ article {
 }
 .mine {
   margin-left: auto;
-  background: #d6f1de;
-  border-radius: 16px 4px 16px 16px;
+  background: #d9fdd3;
+  border-radius: 12px 3px 12px 12px;
 }
 b,
 time {
@@ -216,15 +204,11 @@ form button:disabled {
   header {
     padding: 5px 12px;
   }
-  .avatar {
-    height: 40px;
-    width: 40px;
-  }
+
   nav,
   footer {
     padding: 4px 12px;
   }
-  section svg,
   section p {
     display: none;
   }
@@ -311,7 +295,7 @@ nav button {
   border-radius: 12px;
   font-size: 16px;
 }
-aside {
+.account aside {
   font-size: 13px;
   background: #f4f6ed;
   padding: 12px;
@@ -320,7 +304,7 @@ aside {
   color: #405a4d;
   line-height: 1.6;
 }
-aside strong {
+.account aside strong {
   letter-spacing: 1px;
 }
 .actions {
@@ -343,17 +327,13 @@ section h2 {
     padding: 20px;
   }
 }
-nav .ask,
 .agent b,
 .suggest {
   color: #305890;
 }
-nav .ask {
-  background: #eaf1ff;
-}
+
 .agent {
-  background: #f4f8ff;
-  border-left: 3px solid #7e9bc7;
+  background: white;
 }
 em {
   display: inline-block;
@@ -365,6 +345,13 @@ em {
   margin-left: 5px;
 }
 .quote {
+  display: block;
+  text-align: left;
+  width: 100%;
+  max-width: 100%;
+  min-height: 34px;
+  border-left: 3px solid #5591bd;
+  font-weight: 400;
   font-size: 13px;
   background: #e7eef9;
   margin: 6px 0;
@@ -524,11 +511,7 @@ em {
     gap: 8px;
     padding: 12px;
   }
-  .avatar {
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-  }
+
   .inboxLink {
     padding: 0 8px;
   }
@@ -571,26 +554,6 @@ form.notes {
   color: #963521;
 }
 
-nav:has(.ask) {
-  overflow-x: auto;
-  gap: 4px;
-  padding-inline: 8px;
-}
-nav .ask {
-  padding-inline: 9px;
-  font-size: 13px;
-  flex-shrink: 0;
-}
-nav .ask:disabled {
-  opacity: 0.6;
-}
-nav .ask ~ button:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding-inline: 6px;
-}
-
 .toRooms,
 .roomTitle button,
 .rooms header button {
@@ -610,8 +573,7 @@ nav .ask ~ button:last-child {
 }
 .roomTitle h1 button,
 .rooms header small,
-.rooms header button,
-.roomRow span {
+.rooms header button {
   display: block;
   overflow: hidden;
   white-space: nowrap;
@@ -635,19 +597,6 @@ nav .ask ~ button:last-child {
 .rooms header button[aria-label="My profile"] {
   font-size: 14px;
   max-width: 60%;
-}
-.roomRow {
-  display: block;
-  text-align: left;
-  width: 100%;
-  white-space: normal;
-}
-.roomRow strong {
-  font-size: 17px;
-}
-.roomRow span {
-  font-weight: 400;
-  margin-top: 6px;
 }
 .rooms .review {
   white-space: normal;
@@ -678,6 +627,7 @@ nav .ask ~ button:last-child {
   flex: 1;
 }
 .person button {
+  max-width: 34%;
   padding: 0 6px;
   font-size: 13px;
   background: #eef5f2;
@@ -801,4 +751,404 @@ article .sharedAgent button {
   padding: 0 14px;
   border-radius: 16px;
   white-space: normal;
+}
+
+/* Keep the chat list compact and independently scrollable. */
+.chats,
+.conversation,
+.workspace main {
+  max-width: none;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: hidden;
+}
+.workspace .account {
+  overflow: auto;
+}
+.conversation article:focus {
+  outline: 2px solid #00775c;
+  outline-offset: 2px;
+}
+.conversation textarea:focus {
+  outline: 2px solid #00876b;
+  outline-offset: -2px;
+}
+.chats {
+  background: white;
+  color: #162823;
+}
+.chats header,
+.conversation header {
+  background: white;
+  color: #172a25;
+  gap: 8px;
+  padding: 10px 15px;
+}
+.chats h1 {
+  flex: 1;
+  font-size: 25px;
+  letter-spacing: -0.9px;
+}
+.chats header .round {
+  display: grid;
+  place-items: center;
+  color: #314740;
+  background: transparent;
+  font: 600 16px system-ui;
+  border-radius: 50%;
+  width: 42px;
+  padding: 0;
+}
+.chats header .round:last-child {
+  background: transparent;
+  color: #00634c;
+  min-width: 38px;
+  width: 38px;
+  min-height: 38px;
+}
+.finder,
+.filters,
+.shortcuts,
+.roomRow,
+.rowTop {
+  display: flex;
+  align-items: center;
+}
+.finder {
+  gap: 10px;
+  padding: 0 14px;
+  color: #62736e;
+  margin: 2px 14px 10px;
+  background: #f1f4f3;
+  border-radius: 24px;
+  min-height: 43px;
+}
+.finder input {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 8px 0;
+  outline: none;
+  color: inherit;
+  border: none;
+  background: none;
+}
+.finder:focus-within,
+button:focus-visible {
+  outline: 2px solid #01866a;
+  outline-offset: -2px;
+}
+.filters {
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+.filters button {
+  font-weight: 500;
+  min-height: 35px;
+  background: #f1f4f3;
+  color: #536560;
+  padding: 0 13px;
+}
+.filters button[aria-pressed="true"] {
+  background: #d6f6e3;
+  color: #006c4b;
+  font-weight: 650;
+}
+.shortcuts {
+  padding: 0 7px 6px;
+  justify-content: space-around;
+  border-bottom: 1px solid #e9eeeb;
+}
+.shortcuts button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  gap: 5px;
+  padding: 0 6px;
+  color: #00765a;
+}
+.shortcuts svg {
+  width: 17px;
+}
+.chatRows {
+  padding: 6px;
+  scrollbar-width: thin;
+}
+.chatRows .review,
+.chatRows > p {
+  margin: 8px;
+}
+.roomRow {
+  width: 100%;
+  border-radius: 12px;
+  padding: 0 11px;
+  gap: 12px;
+  color: inherit;
+  text-align: left;
+}
+.rowDetails {
+  flex: 1;
+  min-width: 0;
+  padding: 15px 0;
+  border-bottom: 1px solid #eff2f1;
+}
+.rowTop {
+  gap: 7px;
+}
+.rowTop strong,
+.snippet {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rowTop strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.rowTop time {
+  flex: none;
+  margin: 0;
+  font: 400 12px system-ui;
+}
+.snippet {
+  display: block;
+  margin-top: 4px;
+  color: #60716c;
+  font-size: 14px;
+  font-weight: 400;
+}
+.portrait {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font: 600 16px system-ui;
+}
+@media (hover: hover) {
+  .roomRow:hover,
+  .shortcuts button:hover,
+  .filters button:hover,
+  .chats header .round:hover {
+    background: #f2f5f4;
+  }
+  .reviewActions button:not(:disabled):hover,
+  .conversation nav button:not(:disabled):hover {
+    box-shadow: inset 0 0 0 2px #16866955;
+  }
+  article:hover {
+    box-shadow: 0 1px 5px #26423535;
+  }
+}
+.roomRow[aria-current="true"],
+.roomRow:active {
+  background: #e1f4eb;
+}
+.roomRow[aria-current="true"] .rowDetails {
+  border-color: transparent;
+}
+.conversation header {
+  padding: 9px 12px 9px 6px;
+  border-bottom: 1px solid #eef1ef;
+}
+.conversation header .portrait {
+  width: 40px;
+  height: 40px;
+}
+.conversation .roomTitle button,
+.conversation header button,
+.conversation header small {
+  color: inherit;
+}
+.conversation .roomTitle h1 {
+  font-size: 17px;
+  line-height: 1.3;
+}
+.conversation .roomTitle h1 button {
+  text-align: left;
+  font-size: inherit;
+}
+.conversation .roomTitle small {
+  color: #52675f;
+  font-size: 12px;
+  gap: 4px;
+}
+.conversation .live {
+  background: #13aa72;
+}
+.conversation .toRooms,
+.down {
+  display: grid;
+  place-items: center;
+}
+.conversation .toRooms {
+  width: 32px;
+}
+.conversation .inboxLink {
+  background: #e5f6ee;
+  color: #00674c;
+  font-size: 13px;
+  padding: 0 9px;
+  min-height: 38px;
+}
+.inboxLink strong {
+  background: #087e62;
+  color: white;
+}
+.conversation nav {
+  padding: 4px 10px;
+  min-height: 44px;
+}
+.conversation nav button {
+  min-height: 36px;
+}
+.conversation .list {
+  padding: 12px clamp(12px, 5%, 64px);
+  scrollbar-width: thin;
+}
+.conversation article {
+  font-size: 15px;
+  padding: 7px 11px 5px;
+  max-width: min(87%, 570px);
+  line-height: 1.4;
+}
+.conversation article b {
+  margin-bottom: 3px;
+}
+.conversation .day {
+  padding: 5px 12px;
+  border-radius: 8px;
+  color: #53625d;
+  font-weight: 500;
+}
+.conversation footer {
+  position: relative;
+  background: #f6f8f7;
+  padding: 7px 10px max(9px, env(safe-area-inset-bottom));
+}
+.conversation textarea {
+  background: #fff;
+  box-shadow: 0 1px 3px #13241f15;
+  border: 0;
+}
+.conversation footer form button {
+  background: #00876b;
+}
+.conversation footer form button:disabled {
+  background: #719b8e;
+}
+.down {
+  position: absolute;
+  right: 16px;
+  bottom: calc(100% + 10px);
+  background: white;
+  box-shadow: 0 2px 7px #0002;
+  width: 44px;
+  padding: 0;
+}
+@media (max-width: 380px) {
+  .filters button {
+    padding: 0 11px;
+    font-size: 13px;
+  }
+  .shortcuts button {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .conversation header {
+    gap: 5px;
+  }
+  .conversation .roomTitle h1 {
+    font-size: 16px;
+  }
+  .conversation .roomTitle small {
+    font-size: 11px;
+  }
+}
+@media (min-width: 900px) {
+  .workspace {
+    display: grid;
+    grid-template-columns: clamp(340px, 32vw, 440px) minmax(0, 1fr);
+    background: #f3f6f5;
+    max-width: 1680px;
+    margin: auto;
+    height: 100dvh;
+  }
+  .workspace > aside {
+    border-right: 1px solid #dce3df;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .workspace .toRooms {
+    display: none;
+  }
+  .workspace .conversation header {
+    padding: 12px 20px;
+    gap: 12px;
+  }
+  .workspace .conversation .roomTitle h1 {
+    font-size: 18px;
+  }
+  .workspace .conversation nav {
+    justify-content: flex-start;
+    gap: 8px;
+    padding-inline: 20px;
+  }
+  .workspace .conversation footer {
+    padding: 10px 18px 14px;
+  }
+  .workspace .conversation .groupHint {
+    text-align: center;
+  }
+  .workspace .welcome {
+    color: #376e5e;
+  }
+
+  .workspace .welcome p {
+    max-width: 100%;
+  }
+}
+
+.chats .round .portrait {
+  width: 38px;
+  height: 38px;
+  font-size: 14px;
+}
+.rowTop time {
+  margin-left: auto;
+}
+.rowTop em {
+  color: #285798;
+  margin: 0;
+  flex: none;
+}
+.conversation section .portrait,
+.welcome .portrait {
+  width: 76px;
+  height: 76px;
+  font-size: 26px;
+}
+.suggestions {
+  max-height: 28dvh;
+  overflow: auto;
+}
+.suggestions .suggest {
+  display: block;
+  text-align: left;
+  width: 100%;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.suggestions .suggest:first-child,
+.suggestions .suggest:hover {
+  background: #e1f4eb;
+  color: #075b45;
 }

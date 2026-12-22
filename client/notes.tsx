@@ -173,7 +173,7 @@ function NoteEditor({
           <select name="scope">
             {!personal && <option value="agent">All conversations</option>}
             <option value="room">
-              {personal ? "Private DM" : "This room"} · {room.name}
+              {personal ? "Private DM" : "This group"} · {room.name}
             </option>
           </select>
         </label>
@@ -223,7 +223,7 @@ function NoteEditor({
                   {n.scope === "room"
                     ? personal
                       ? "Private DM"
-                      : "This room"
+                      : "This group"
                     : "All conversations"}
                 </strong>
                 <p>{n.text}</p>

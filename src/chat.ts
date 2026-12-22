@@ -76,6 +76,10 @@ export type Room = {
   directory: AgentSummary[];
   people: number;
   last: string | null;
+  lastTime: number | null;
+  lastSender: string | null;
+  lastName: string | null;
+  firstSeq: number | null;
 };
 export type Person = { id: string; name: string; role: Room["role"] };
 export type RoomInfo = {

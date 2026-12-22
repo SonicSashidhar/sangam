@@ -60,7 +60,7 @@ export function Inbox({
         </button>
         <div>
           <h1>Admin Inbox</h1>
-          <small>Reviews across your rooms</small>
+          <small>Reviews across your chats</small>
         </div>
       </header>
       <nav>
@@ -148,7 +148,7 @@ function Card({
         signal: AbortSignal.timeout(10000),
       });
       if (res.status === 409) onSent("Already resolved in another session.");
-      else if (res.ok) onSent("Reply sent to the room.");
+      else if (res.ok) onSent("Reply sent to the chat.");
       else throw Error();
     } catch {
       fail(true);

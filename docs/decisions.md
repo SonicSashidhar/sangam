@@ -155,3 +155,9 @@ The server saves all settings together. Each model call reads the current agent 
 Owners can test their own agents through a normal private thread with normal reviews. Other users can chat through either an explicit share or a current group membership. Neither path gives access to other people's transcripts or the configuration.
 
 The owner selects a registered number. The server resolves the recipient from the human DM and checks agent ownership. SQLite commits the message and access grant together. Retrying the same message ID cannot grant access twice. A share remains valid after group membership ends. Revocation is outside this release.
+
+## v0.11.4 — Responsive chats
+
+At 900px the list and conversation fit side by side. Smaller screens show a single view. Coloured initials use local text. Search and filters run on the loaded chat names. No avatar downloads, wallpaper or external icon libraries are required. The UI calls a group owner a group admin. Agent ownership and server permissions are unchanged.
+
+A visible chat list receives short previews over a single event stream. The server checks membership before each preview. While a chat is open on a phone, only that conversation streams. Returning to Chats refreshes the list. Older history still loads on demand in pages of 30.

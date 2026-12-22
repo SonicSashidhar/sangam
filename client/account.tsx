@@ -127,7 +127,7 @@ export function Account({
               ? "Use the demo code for +91 " + phone + "."
               : user
                 ? "Your name appears on all your messages."
-                : "Everyone in the shared room will see this name."}
+                : "People in your chats will see this name."}
         </p>
         <form
           onSubmit={(e) => {

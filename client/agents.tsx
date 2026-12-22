@@ -137,7 +137,7 @@ export function MyAgents({
   return (
     <main class="inbox rooms">
       <header>
-        <button aria-label="Back to rooms" onClick={back}>
+        <button aria-label="Back to chats" onClick={back}>
           ←
         </button>
         <h1>My agents</h1>
@@ -214,7 +214,7 @@ export function MyAgents({
         {error && <div role="alert">{error}</div>}
         <small>
           Agents start private. Chat, share with one person or add an agent to a
-          group you own from Room info.
+          group you own from Group info.
         </small>
         {items.map((a) => (
           <div class="review" key={a.id}>

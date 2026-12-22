@@ -1,3 +1,4 @@
+import { Icon, Portrait, chatDate } from "./chat-ui";
 import { MyAgents, AgentChatButton } from "./agents";
 import { useState, useEffect } from "preact/hooks";
 import { ExternalInvite, submit } from "./invites";
@@ -39,12 +40,14 @@ export function AgentButtons({
 // Let residents switch conversations or create an empty room they own.
 export function RoomList({
   rooms,
+  active,
   open,
   refresh,
   profile,
   me,
 }: {
   rooms: Room[];
+  active?: string;
   open: (id: string) => void;
   refresh: () => void;
   profile: () => void;
@@ -52,6 +55,15 @@ export function RoomList({
 }) {
   const [creating, create] = useState<"group" | "dm" | null>(null);
   const [manage, show] = useState(false);
+  const [search, find] = useState("");
+  const [filter, choose] = useState("All");
+  const visible = rooms.filter((r) => {
+    const kind = r.agentChat ? "Agents" : r.direct ? "People" : "Groups";
+    return (
+      (filter === "All" || filter === kind) &&
+      r.name.toLowerCase().includes(search.trim().toLowerCase())
+    );
+  });
   const dm = creating === "dm";
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
@@ -69,11 +81,18 @@ export function RoomList({
         if (!controller.signal.aborted) fail("Couldn’t load shared agents.");
       });
     return () => controller.abort();
-  }, [dm, rooms]);
+  }, [dm]);
+  // Reset the creation form when the user enters a chat.
+  function enter(id: string) {
+    show(false);
+    create(null);
+    fail("");
+    open(id);
+  }
   if (manage)
     return (
       <MyAgents
-        open={open}
+        open={enter}
         back={() => {
           show(false);
           refresh();
@@ -81,41 +100,77 @@ export function RoomList({
       />
     );
   return (
-    <main class="inbox rooms">
+    <main class="inbox rooms chats">
       <header>
-        <div>
-          <h1>Rooms</h1>
-          <small>Sangam</small>
-        </div>
-        <button aria-label="My profile" onClick={profile}>
-          {me.name} · Profile
+        <h1>Chats</h1>
+        <button
+          class="round"
+          aria-label="Refresh chats"
+          title="Refresh chats"
+          onClick={refresh}
+        >
+          <Icon name="refresh" />
+        </button>
+        <button
+          class="round"
+          aria-label="My profile"
+          title={me.name + " · Profile"}
+          onClick={profile}
+        >
+          <Portrait name={me.name} />
         </button>
       </header>
-      <nav>
-        <button
-          onClick={() => {
-            fail("");
-            create(creating === "group" ? null : "group");
-          }}
-        >
-          {creating === "group" ? "Cancel" : "+ New room"}
-        </button>
+      <div class="finder">
+        <Icon name="search" />
+        <input
+          type="search"
+          aria-label="Search chats"
+          value={search}
+          placeholder="Search chats"
+          onInput={(e) => find(e.currentTarget.value)}
+        />
+      </div>
+      <div class="filters">
+        {["All", "Groups", "People", "Agents"].map((f) => (
+          <button aria-pressed={filter === f} onClick={() => choose(f)}>
+            {f}
+          </button>
+        ))}
+      </div>
+      <div class="shortcuts">
         <button
           onClick={() => {
             fail("");
             create(dm ? null : "dm");
           }}
         >
-          {dm ? "Cancel" : "New DM"}
+          <Icon name="new" />
+          {dm ? "Cancel" : "New chat"}
         </button>
-        <button onClick={refresh}>Refresh</button>
-      </nav>
-      <div class="reviews">
-        {!creating && <button onClick={() => show(true)}>My agents</button>}
+        <button
+          onClick={() => {
+            fail("");
+            create(creating === "group" ? null : "group");
+          }}
+        >
+          <Icon name="group" />
+          {creating === "group" ? "Cancel" : "New group"}
+        </button>
+        <button
+          onClick={() => {
+            create(null);
+            show(true);
+          }}
+        >
+          <Icon name="bot" />
+          My agents
+        </button>
+      </div>
+      <div class="reviews chatRows">
         {dm && (
           <AgentButtons
             agents={[...shared, ...rooms.flatMap((r) => r.directory)]}
-            open={open}
+            open={enter}
           />
         )}
         {creating && (
@@ -134,7 +189,7 @@ export function RoomList({
                   : await submit("/rooms", {
                       name: new FormData(e.currentTarget).get("name"),
                     });
-                open(result.id);
+                enter(result.id);
               } catch (err) {
                 fail((err as Error).message);
               } finally {
@@ -163,7 +218,7 @@ export function RoomList({
             ) : (
               <>
                 <label>
-                  Room name
+                  Group name
                   <input
                     name="name"
                     required
@@ -173,44 +228,57 @@ export function RoomList({
                   />
                 </label>
                 <small>
-                  You’ll be the first owner. Tap the room name to add people and
-                  agents.
+                  You’ll be the first group admin. Tap the group name to add
+                  people and agents.
                 </small>
               </>
             )}
             {error && <p role="alert">{error}</p>}
             <div class="reviewActions">
               <button disabled={busy} class="primary">
-                {dm ? "Start chat" : "Create room"}
+                {dm ? "Start chat" : "Create group"}
               </button>
             </div>
           </form>
         )}
         {!rooms.length && !creating && (
           <p>
-            No rooms yet. Start a DM, create a group, or open an invitation.
+            No chats yet. Start a private chat, create a group, or open an
+            invitation.
           </p>
         )}
-        {rooms.map((r) => (
-          <button class="review roomRow" key={r.id} onClick={() => open(r.id)}>
-            <strong>{r.name}</strong>
-            <small>
-              {r.agentChat ? (
-                "Private agent chat"
-              ) : r.direct ? (
-                "Direct message"
-              ) : (
-                <>
-                  {r.role === "owner" ? "Owner" : "Member"} · {r.people}{" "}
-                  {r.people === 1 ? "person" : "people"} · {r.agents.length}{" "}
-                  {r.agents.length === 1 ? "agent" : "agents"}
-                </>
-              )}
-            </small>
-            <span>
-              {r.last?.includes("#/join/")
-                ? "Group invitation"
-                : r.last || "No messages yet"}
+        {rooms.length > 0 && !visible.length && !creating && (
+          <p>No chats match this search or filter.</p>
+        )}
+        {visible.map((r) => (
+          <button
+            class="roomRow"
+            key={r.id}
+            aria-current={r.id === active ? "true" : undefined}
+            onClick={() => enter(r.id)}
+          >
+            <Portrait name={r.name} />
+            <span class="rowDetails">
+              <span class="rowTop">
+                <strong>{r.name}</strong>
+                {r.agentChat && <em>AI</em>}
+                {r.lastTime && <time>{chatDate(r.lastTime, true)}</time>}
+              </span>
+              <span class="snippet">
+                {r.lastSender === me.id
+                  ? "You: "
+                  : !r.agentChat && !r.direct && r.lastName
+                    ? r.lastName + ": "
+                    : ""}
+                {r.last?.includes("#/join/")
+                  ? "Group invitation"
+                  : r.last ||
+                    (r.agentChat
+                      ? "Private agent chat"
+                      : r.direct
+                        ? "Direct message"
+                        : r.people + (r.people === 1 ? " member" : " members"))}
+              </span>
             </span>
           </button>
         ))}
@@ -248,9 +316,9 @@ export function RoomSettings({
   }
   useEffect(() => {
     load().catch(() =>
-      fail("Couldn’t load members. Reopen room info to retry."),
+      fail("Couldn’t load members. Reopen group info to retry."),
     );
-  }, [room]);
+  }, [room.directory]);
   // Ask for confirmation on changes that remove access or grant ownership.
   async function change(action: string, value?: string, prompt?: string) {
     if (busy || (prompt && !confirm(prompt))) return;
@@ -278,7 +346,7 @@ export function RoomSettings({
           ←
         </button>
         <div>
-          <h1>Room info</h1>
+          <h1>Group info</h1>
           <small>{room.name}</small>
         </div>
       </header>
@@ -304,7 +372,7 @@ export function RoomSettings({
               }}
             >
               <label>
-                Room name
+                Group name
                 <input
                   name="name"
                   required
@@ -354,7 +422,7 @@ export function RoomSettings({
                       {person.id === me.id ? " (you)" : ""}
                     </strong>
                     <small>
-                      {person.role === "owner" ? "Owner" : "Member"}
+                      {person.role === "owner" ? "Group admin" : "Member"}
                     </small>
                   </div>
                   {owner && person.role === "member" && (
@@ -367,11 +435,11 @@ export function RoomSettings({
                             person.id,
                             "Make " +
                               person.name +
-                              " an owner? Only they can step down.",
+                              " a group admin? Only they can step down.",
                           )
                         }
                       >
-                        Make owner
+                        Make group admin
                       </button>
                       <button
                         class="danger"
@@ -380,7 +448,7 @@ export function RoomSettings({
                           change(
                             "remove",
                             person.id,
-                            "Remove " + person.name + " from this room?",
+                            "Remove " + person.name + " from this group?",
                           )
                         }
                       >
@@ -393,7 +461,7 @@ export function RoomSettings({
             </div>
             <h3>Agents · {info.agents.length}</h3>
             <div class="review">
-              {!info.agents.length && <small>No agents in this room.</small>}
+              {!info.agents.length && <small>No agents in this group.</small>}
               {[
                 ...info.directory,
                 ...info.ownAgents.filter((a) => !info.agents.includes(a.id)),
@@ -419,7 +487,7 @@ export function RoomSettings({
                             present ? "removeAgent" : "addAgent",
                             a.id,
                             present
-                              ? "Remove " + a.handle + " from this room?"
+                              ? "Remove " + a.handle + " from this group?"
                               : undefined,
                           )
                         }
@@ -432,8 +500,8 @@ export function RoomSettings({
               })}
               {owner && !info.ownAgents.length && (
                 <small>
-                  Each owner can add their own agent. Promote its owner to bring
-                  another agent here.
+                  Each group admin can add their own agent. Promote its owner to
+                  bring another agent here.
                 </small>
               )}
             </div>
@@ -445,11 +513,11 @@ export function RoomSettings({
                     change(
                       "stepDown",
                       undefined,
-                      "Step down and remove your agents from this room?",
+                      "Step down as admin and remove your agents from this group?",
                     )
                   }
                 >
-                  Step down
+                  Step down as admin
                 </button>
               )}
               <button
@@ -459,11 +527,11 @@ export function RoomSettings({
                   change(
                     "leave",
                     undefined,
-                    "Leave this room and remove any agents you own here?",
+                    "Exit this group and remove any agents you own here?",
                   )
                 }
               >
-                Leave room
+                Exit group
               </button>
             </div>
           </>

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.4 — Chats and groups
+
+- Added a searchable chat list with live previews, filters, initials and hover and selection highlights. Desktop keeps the list next to the conversation.
+- Updated group admin labels, simplified the composer and moved profile access to Chats. Type @ to see agent suggestions.
+- Added compact chat bubbles, day dividers, clickable quotes and a jump to the latest message.
+- Production HTML, JavaScript and CSS total 23.81 KB gzipped. Median cold load to text entry was 2.24 seconds at 360px across five runs with 300 ms latency, 50 KB/s download and 4× CPU throttling.
+
 ## v0.11.3 — Direct agent sharing
 
 - Chat with your own agent before publishing it to a group.

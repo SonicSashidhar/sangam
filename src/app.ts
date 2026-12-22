@@ -42,12 +42,42 @@ export function createApp(
   });
   const streams = new Map<
     ServerResponse,
-    { session: string; expires: number; user: string; room: string }
+    {
+      session: string;
+      expires: number;
+      user: string;
+      room: string;
+      previews: boolean;
+    }
   >();
   // Send a room event to every connected session that has not expired.
   function broadcast(room: string, frame: string) {
     for (const [stream, meta] of streams) {
       if (meta.room === room && meta.expires > Date.now()) stream.write(frame);
+    }
+  }
+  // Send only a short preview to a visible chat list, after checking current membership.
+  function publish(m: Message) {
+    broadcast(m.room, frame(m));
+    const preview =
+      "event: preview\ndata: " +
+      JSON.stringify({
+        room: m.room,
+        seq: m.seq,
+        time: m.time,
+        sender: m.sender,
+        name: m.name,
+        text: m.text.slice(0, 90),
+      }) +
+      "\n\n";
+    for (const [stream, meta] of streams) {
+      if (
+        meta.previews &&
+        meta.room !== m.room &&
+        meta.expires > Date.now() &&
+        rooms.role(m.room, meta.user)
+      )
+        stream.write(preview);
     }
   }
   const sessionKey = registerAuth(
@@ -89,6 +119,14 @@ export function createApp(
   app.addHook("preHandler", async (req, reply) => {
     if (!/^\/(messages|events|notes)(?:\/|$)/.test(req.routeOptions.url ?? ""))
       return;
+    // A list subscription has no selected conversation or history.
+    if (
+      req.routeOptions.url === "/events" &&
+      (req.query as { list?: string }).list === "1"
+    ) {
+      req.room = "";
+      return;
+    }
     const room = (req.query as { room?: string }).room ?? demoRoom;
     if (typeof room !== "string") return reply.code(403).send();
     // The agent owner may manage notes for an agent DM without reading its messages.
@@ -199,7 +237,7 @@ export function createApp(
         return reply.code(400).send();
       const saved = store.resolve(Number(req.params.id), owner, body);
       if (typeof saved === "number") return reply.code(saved).send();
-      broadcast(saved.room, frame(saved));
+      publish(saved);
       notifyOwner(saved.replyTo!);
       return saved;
     },
@@ -255,7 +293,7 @@ export function createApp(
       };
     if (closed) return;
     const saved = store.answer(m, target.id, result);
-    if (saved) broadcast(saved.room, frame(saved));
+    if (saved) publish(saved);
     if (saved?.waiting) notifyOwner(m.seq);
   }
   const epoch = crypto.randomUUID();
@@ -328,11 +366,9 @@ export function createApp(
           body.detailFor ||
           body.text !== "Shared " + agent.handle
         )
-          return reply
-            .code(403)
-            .send({
-              error: "Share your own agent in a direct chat with another user.",
-            });
+          return reply.code(403).send({
+            error: "Share your own agent in a direct chat with another user.",
+          });
         recipient = String(peer.id);
       }
       // Preserve successful retry acknowledgements even after a link was consumed.
@@ -348,7 +384,7 @@ export function createApp(
       )
         return reply.code(403).send({
           error:
-            "Only an owner can send an active invite to its intended recipient in a DM.",
+            "Only a group admin can send an active invite to its intended recipient in a DM.",
         });
       const direct = rooms.agentChat(room);
       if (direct && !rooms.available(account!.id, direct))
@@ -380,7 +416,7 @@ export function createApp(
           message.replyTo === (body.detailFor ?? null)
           ? message
           : reply.code(409).send({ error: "Message ID reused" });
-      broadcast(room, frame(message));
+      publish(message);
       reply.code(201).send(message);
       if (body.detailFor) notifyOwner(body.detailFor);
       else if (target)
@@ -401,39 +437,49 @@ export function createApp(
       "Cache-Control": "no-store, no-transform",
       "X-Accel-Buffering": "no",
     });
-    const [session, seq] = String(request.headers["last-event-id"] || "").split(
-      ":",
-    );
-    // Snapshot and subscription share a synchronous turn so initial messages cannot fall in a gap.
-    const latest = store.latest(room);
-    const missed =
-      session === epoch + "." + room &&
-      Number.isSafeInteger(+seq) &&
-      +seq >= 0 &&
-      +seq <= latest
-        ? store.after(room, +seq)
-        : null;
-    // Bound reconnect traffic. Older messages remain available through pagination.
-    if (missed && missed.length <= 30) {
-      stream.write(": connected\n\n");
-      for (const m of missed) stream.write(frame(m));
-    } else {
-      stream.write(
-        "event: snapshot\nid: " +
-          epoch +
-          "." +
-          room +
-          ":" +
-          latest +
-          "\ndata: " +
-          JSON.stringify(store.page(room)) +
-          "\n\n",
-      );
+    if (!room) stream.write(": connected\n\n");
+    else {
+      const [session, seq] = String(
+        request.headers["last-event-id"] || "",
+      ).split(":");
+      // Snapshot and subscription share a synchronous turn so initial messages cannot fall in a gap.
+      const latest = store.latest(room);
+      const missed =
+        session === epoch + "." + room &&
+        Number.isSafeInteger(+seq) &&
+        +seq >= 0 &&
+        +seq <= latest
+          ? store.after(room, +seq)
+          : null;
+      // Bound reconnect traffic. Older messages remain available through pagination.
+      if (missed && missed.length <= 30) {
+        stream.write(": connected\n\n");
+        for (const m of missed) stream.write(frame(m));
+      } else {
+        stream.write(
+          "event: snapshot\nid: " +
+            epoch +
+            "." +
+            room +
+            ":" +
+            latest +
+            "\ndata: " +
+            JSON.stringify(store.page(room)) +
+            "\n\n",
+        );
+      }
     }
     const expires = request.account!.expires;
     const user = request.account!.id;
-    streams.set(stream, { session: sessionKey(request), expires, user, room });
-    if (store.ownedBy(user)) stream.write(inboxEvent(user));
+    streams.set(stream, {
+      session: sessionKey(request),
+      expires,
+      user,
+      room,
+      previews:
+        !room || (request.query as { previews?: string }).previews === "1",
+    });
+    if (room && store.ownedBy(user)) stream.write(inboxEvent(user));
     const timer = setInterval(
       () =>
         expires <= Date.now()

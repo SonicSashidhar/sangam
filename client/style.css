@@ -837,10 +837,8 @@ form.notes {
   background: white;
   color: #11604b;
 }
-.agentForm .quiet {
-  padding: 0;
-}
 .agentForm .quiet.danger {
+  padding: 0;
   color: #963521;
 }
 /* Keep Save in reach on a form with up to twelve FAQs. */
@@ -852,6 +850,10 @@ form.notes {
   padding: 10px 16px;
   border-top: 1px solid #d5e4df;
   border-radius: 0 0 18px 18px;
+}
+/* Scroll a focused field clear of the Save bar when the keyboard is open. */
+.reviews:has(.saveBar) {
+  scroll-padding-bottom: 84px;
 }
 
 .rooms .review form.notes {

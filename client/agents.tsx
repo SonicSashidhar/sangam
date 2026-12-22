@@ -421,7 +421,6 @@ function Editor({
             {config.faqs.length < 12 && (
               <button
                 type="button"
-                class="quiet"
                 onClick={() =>
                   set({
                     ...config,

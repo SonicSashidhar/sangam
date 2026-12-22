@@ -345,6 +345,12 @@ test("create a private agent with a manual handle and add it to a group", async 
     await page.getByText("Save changes").click();
     await page.getByLabel("Configure @StudyDesk").click();
     await expect(page.getByLabel("Answer 1")).toHaveValue("Tuesday at 4 PM.");
+    // Leaving with unsaved edits asks first. Leaving without edits does not.
+    await page.getByLabel("Behaviour").fill("Unsaved");
+    page.once("dialog", (d) => d.dismiss());
+    await page.getByLabel("Back to my agents").click();
+    await expect(page.getByLabel("Behaviour")).toHaveValue("Unsaved");
+    await page.getByLabel("Behaviour").fill("Be concise.");
     await page.getByLabel("Back to my agents").click();
     await page.getByLabel("Back to chats").click();
     await page.getByText("Gulmohar Heights", { exact: true }).click();

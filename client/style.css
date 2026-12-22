@@ -263,6 +263,7 @@ nav button {
   font-weight: 600;
 }
 .account input,
+.account select,
 .field {
   display: flex;
   align-items: center;
@@ -286,6 +287,12 @@ nav button {
 .field span {
   padding-right: 12px;
   border-right: 1px solid #d6dfd8;
+}
+.account select {
+  background: #fff;
+}
+.account form small {
+  color: #405a4d;
 }
 .account input:read-only {
   background: #f3f6f3;
@@ -477,6 +484,11 @@ em {
   padding: 4px 9px;
   border-radius: 12px;
 }
+.overdue {
+  color: #9a2f1f;
+  font-weight: 600;
+  font-size: 13px;
+}
 .waiting,
 .attach {
   display: flex;
@@ -490,6 +502,12 @@ em {
   padding: 0 5px;
   font-size: 13px;
   white-space: nowrap;
+  text-decoration: underline;
+}
+.takeOver {
+  display: block;
+  padding: 0 5px;
+  font-size: 13px;
   text-decoration: underline;
 }
 .attach span {

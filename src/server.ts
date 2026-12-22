@@ -3,9 +3,12 @@ import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { deepseek } from "./society.ts";
 if (existsSync(".env")) process.loadEnvFile();
+const minutes = Number(process.env.ESCALATION_TIMEOUT_MINUTES || 15);
+if (!(minutes > 0)) throw Error("ESCALATION_TIMEOUT_MINUTES must be above 0.");
 const app = createApp(
   process.env.SANGAM_DB || "data/sangam.sqlite",
   deepseek(process.env.DEEPSEEK_API_KEY),
+  minutes * 60_000,
 );
 if (process.argv.includes("--production")) {
   await app.register(import("@fastify/compress"), {

@@ -244,7 +244,7 @@ function Chat({
     room.id === demoRoom ? "" : "?room=" + encodeURIComponent(room.id);
   const [settings, manage] = useState(false);
   const [signal, signalInbox] = useState<InboxSignal>();
-  const [inbox, openInbox] = useState(false);
+  const [inbox, openInbox] = useState("");
   const [live, setLive] = useState(0);
   const [closedDetail, markClosed] = useState(false);
   const [inviteError, reportInvite] = useState("");
@@ -453,6 +453,37 @@ function Chat({
       fail(true);
     }
   }
+  // Offer takeover on the newest reply to each resident from an agent this account owns.
+  const latest = new Map<string, number>();
+  if (!room.direct && !room.agentChat)
+    for (const m of messages) {
+      const asked = messages.find((q) => q.seq === m.replyTo);
+      if (!asked) continue;
+      if (m.agent && signal?.agents.some((a) => a.id === m.agent))
+        latest.set(asked.sender + " " + m.agent, m.reviewer ? 0 : m.seq);
+      // A marker carries only the original question, so match it to that question's reply.
+      if (m.event === "JOIN")
+        for (const [slot, seq] of latest)
+          if (messages.some((r) => r.seq === seq && r.replyTo === m.replyTo))
+            latest.set(slot, 0);
+    }
+  const takeable = new Set(latest.values());
+  // Pause the agent for one resident and open the conversation in the inbox.
+  async function takeOver(message: number) {
+    reportInvite("");
+    try {
+      const res = await fetch("/escalations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) throw Error();
+      openInbox("Active");
+    } catch {
+      reportInvite("Couldn’t take over. Check the inbox and try again.");
+    }
+  }
   if (settings)
     return (
       <RoomSettings
@@ -469,7 +500,8 @@ function Chat({
       <Inbox
         room={room}
         signal={signal}
-        back={() => openInbox(false)}
+        start={inbox}
+        back={() => openInbox("")}
         refresh={refresh}
       />
     );
@@ -508,7 +540,7 @@ function Chat({
           <button
             class="inboxLink"
             aria-live="polite"
-            onClick={() => openInbox(true)}
+            onClick={() => openInbox("Pending")}
           >
             Inbox <strong>{signal.count}</strong>
           </button>
@@ -664,6 +696,14 @@ function Chat({
                           ? "✓ Approved by " + m.reviewer
                           : "✓ Human admin reply"}
                     </div>
+                  )}
+                  {takeable.has(m.seq) && (
+                    <button
+                      class="takeOver"
+                      onClick={() => takeOver(m.replyTo!)}
+                    >
+                      Take over
+                    </button>
                   )}
                   <time>{format.format(m.time)}</time>
                 </article>

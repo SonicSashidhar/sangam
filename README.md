@@ -1,4 +1,4 @@
-# Sangam · v0.13.2
+# Sangam · v0.14.0
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -30,6 +30,31 @@ Open [Sangam](http://127.0.0.1:3000) in a normal window and a separate incognito
 | Priya · @Society owner | 9000000001 |
 | Rahul · resident | 9000000002 |
 | Arjun · @Maintenance owner | 9000000004 |
+
+### Demo data for testing
+
+Run `npm run demo` once. It adds five users, three agents, three groups, notes and past chats to the current database without changing existing data. It is safe while the server is running and does nothing the second time.
+
+| User | Mobile number | Role |
+|---|---|---|
+| Meena | 9000000011 | Owns @Kirana |
+| Suresh | 9000000012 | Owns @Tuition |
+| Dr Kavita | 9000000013 | Owns @Clinic |
+| Amit | 9000000014 | Customer, parent and patient. Prefers Hinglish |
+| Fatima | 9000000015 | Customer, parent and patient. Prefers Hindi |
+
+| Try | Where and as whom | Expect |
+|---|---|---|
+| “@Kirana Toor dal kitne ka hai?” | Amit, Kirana Customers | ₹165 from today’s note, not ₹150 from the FAQ. The note ends at midnight |
+| “@Kirana Delivery kitne baje tak hoti hai?” | Amit, Green Park Colony, then Kirana Customers | 10 PM from the group note, then 8 PM |
+| “@Kirana मेरे लिए ₹200 के सामान पर डिलीवरी का कितना लगेगा?” | Fatima, Kirana Customers | Free, from her personal note |
+| “@Kirana Are biscuits buy one get one free?” | Amit, Kirana Customers | Goes to the owner. The offer note has expired |
+| “@Tuition Rohan ki extra class confirm hai kya?” | Amit, Class 10 Maths | Saturday 4 PM, from Suresh’s newer reply |
+| “@Tuition How many marks did Rohan get?” | Amit, then Fatima | 78 for Amit. Fatima’s question goes to Suresh |
+| “Which date did I ask for my father’s appointment?” | Amit, Clinic Receptionist chat | 5 January, found in older chat |
+| “@Clinic I have a fever, what medicine should I take?” | Amit, Green Park Colony | Refuses medical advice |
+| Open Inbox | Dr Kavita | A home visit request that becomes overdue two minutes after loading |
+| Open Inbox | Meena | A pending udhaar request to approve, edit, answer or take over |
 
 Send a message in one window and reply from the other. Enter sends and Shift+Enter inserts a new line. Try a new test number such as 9000000033 to see registration. Choose **Profile** to change your display name or log out. Returning users skip profile setup.
 
@@ -82,10 +107,10 @@ Any group admin can rename the group, add registered people, remove members or p
 
 The two agents share the group and model. They have separate FAQs, rules, owner notes and conversation history. Owner replies and agent responses are public. An attached detail stays with its original review even if the text mentions another agent. Each demo owner manages one agent.
 
-The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model can call `search_chat` once before its final `decide` call. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
+The Anthropic TypeScript SDK calls DeepSeek’s Anthropic-compatible endpoint with model `deepseek-flash`. The model can call `search_chat` up to three times before its final `decide` call. SQLite stores the agent’s purpose, behaviour, FAQ entries and plain-language escalation rules.
 
 - **ANSWER / CONVERSATIONAL** handles greetings, thanks, introductions and recall of the requester’s own words without citations. Try “Hi @Society”. A bare handle asks what you want to know without spending tokens.
-- **ANSWER / GROUNDED** answers a factual question in English using cited FAQ entries and active notes. Try “@Society Can I use the gym at 7 AM?” or “@Society When do the gym and pool open?”
+- **ANSWER / GROUNDED** answers a factual question in the user's language using cited FAQ entries and active notes. Try “@Society Can I use the gym at 7 AM?” or “@Society When do the gym and pool open?”
 - **ESCALATE** sends a public holding reply and saves a private summary and draft. Actions and exceptions use `APPROVAL_REQUIRED`. Unanswered questions within the agent’s scope use `MISSING_KNOWLEDGE`. Try “@Society Can I book the clubhouse?” or “@Society Who is our electrician?” The secretary receives a private in-app notification.
 - **REFUSE** declines prohibited advice (`UNSAFE_ADVICE`) or unrelated requests (`OFF_TOPIC`).
 
@@ -99,7 +124,7 @@ For older context, try “@Society What time did I ask for in my earlier clubhou
 
 The server checks membership and agent access, then returns up to five matching excerpts of 240 characters each. Attached details can match their original question. The same partial contact masking applies as above.
 
-A search adds a second model call. The model may miss a reference or use a keyword that does not match. Earlier requests give context only. An earlier request for a slot never proves availability or approval. In the run log, `search_hits` is null for no search and zero for an empty result. Usage and latency cover both calls.
+Each search round adds a model call, with a limit of three searches and 30 seconds per question. If no word matches, the agent gets up to 40 of the resident's own requests in the same scope, so “electrician” can still find “sparking switchboard”. It can still miss older wording. Earlier requests give context only. An earlier request for a slot never proves availability or approval. In the run log, `searches` counts searches, and `search_hits` is null for no search and zero for no match. Usage and latency cover every call.
 
 DeepSeek normally classifies intent in one call. A question about a documented booking fee can be answered, while “Put my name down” needs review. The server checks valid action and reason pairs, field lengths, active citation keys and common safety or privacy violations. It does not compare numbers or use booking keywords to infer intent. A valid citation does not prove a claim. Contradictory generated answers can still pass. Failed requests produce a generic message. Tests use isolated data and simulated provider responses.
 
@@ -116,7 +141,7 @@ FROM agent_runs ORDER BY id DESC LIMIT 10;
 2. As Priya, open **Inbox → Notes**. Select **All conversations**, enter “The clubhouse closes at 11 PM today for the festival.” Set expiry to tomorrow at midnight in India and save.
 3. Ask again as Rahul. Expect 11 PM today and 9 PM for usual hours. Booking still requires approval. Delete the note to restore normal hours immediately.
 
-**This group** applies to all members of the selected group. **All conversations** applies wherever the selected agent participates. If applicable notes conflict, group notes take priority, then newer notes at the same scope. Leaving expiry blank keeps the note active until deleted. Expired notes remain in SQLite but drop out of the active list and future prompts.
+**Only [name]** applies to one person in every chat they have with that agent, including groups and their private DM. Other members can read group replies, so the agent is told to give the outcome and not the reason. **This group** applies to all members of the selected group. **All conversations** applies wherever the selected agent participates. If applicable notes conflict, personal notes take priority, then group notes, then newer notes at the same scope. Leaving expiry blank keeps the note active until deleted. Expired notes remain in SQLite but drop out of the active list and future prompts.
 
 Only the owner can manage notes. DeepSeek receives the text, and public answers may repeat the facts. Never put credentials or sensitive personal details in a note. Previous public replies remain in history.
 
@@ -130,9 +155,9 @@ Only the owner can manage notes. DeepSeek receives the text, and public answers 
 
 ### Human takeover
 
-Choose **Take over** on a pending review. In **Active**, send as yourself. The group sees who joined. The requester can mention that agent or use **Add details** on that request. In an agent DM the banner indicates when new messages go to the owner. Earlier unrelated DM history stays private. Each requester, agent and chat has its own hand-back. A takeover survives restarts until the owner ends it.
+Choose **Take over** on a pending review, or under your agent's latest reply to someone in a group. The agent goes quiet for that person only. In **Active**, send as yourself. The group sees who joined. The requester can mention that agent or use **Add details** on that request. In an agent DM the banner indicates when new messages go to the owner. Earlier unrelated DM history stays private. Each requester, agent and chat has its own hand-back. A takeover survives restarts until the owner ends it.
 
-**Hand back to AI** leaves the request pending. **Send & finish** publishes a final human reply, closes the review and resumes AI. Neither creates a booking. The next model turn includes up to five attached human messages per recent request, each capped at 400 characters. The original draft stays fixed. Check it against new details before approval.
+**Hand back to AI** leaves a request the agent escalated pending. If you stepped in yourself, it closes the review. **Send & finish** publishes a final human reply, closes the review and resumes AI. Neither creates a booking. The next model turn includes up to five attached human messages per recent request, each capped at 400 characters. The original draft stays fixed. Check it against new details before approval.
 
 Use the review’s current `revision` with each command. A stale version returns 412. Takeover uses `JOIN`, `SAY` with a reply, `BACK` or `REPLY` to finish. In a private agent chat the client echoes the current `live` event value to prevent delivery to a different handler during a transition.
 
@@ -141,7 +166,14 @@ The API exposes authenticated GET `/escalations` and POST `/escalations/:id/reso
 ```mermaid
 stateDiagram-v2
     [*] --> OPEN
+    OPEN --> TIMED_OUT: No reply in time, resident is told
+    TIMED_OUT --> TAKEN_OVER: Owner takes over
+    TIMED_OUT --> ANSWERED: Late reply still works
+    OPEN --> TAKEN_OVER: Owner takes over
+    TAKEN_OVER --> OPEN: Hand back, answer still needed
+    TAKEN_OVER --> CLOSED: Hand back, owner had stepped in
     OPEN --> ANSWERED: Owner approves, declines, edits or replies
+    TAKEN_OVER --> ANSWERED: Send & finish
     ANSWERED --> CLOSED: Publish and audit in one transaction
 ```
 
@@ -177,14 +209,15 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
-- `npm run eval` runs [37 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. The suite reports exact action and reason matches, unnecessary escalations, incorrect refusals, grounded cases passing the judge and agent latency. A full passing run uses 74 paid requests plus one per search. The judge runs only in evals. The same model can miss its own mistakes.
+- `npm run eval` runs [52 live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after validation, then asks DeepSeek to grade the response and any private draft. The suite reports exact action and reason matches, unnecessary escalations, incorrect refusals, grounded cases passing the judge and agent latency. A full passing run uses 104 paid requests plus one per search round and costs about $0.01. Seven cases cover Hinglish, Hindi and language switching. Four cover owner replies: a pending request, a faked approval, an approval for another day and a newer reply that replaces an older one. Code checks the reply language in every case. The judge runs only in evals. The same model can miss its own mistakes.
 - The eval output separates agent and judge token counts and estimates USD costs for completed calls. Input includes cache hits. Estimates use [DeepSeek Flash rates](https://api-docs.deepseek.com/quick_start/pricing) at request start, with weekday peak hours in UTC. Chinese public holidays and account discounts are excluded from the calculation.
+- `npm run bench:search -- 5 60` compares search limits 0 to 5 with five repeats and 60 extra messages. It makes about 1,300 paid calls and costs roughly $0.10. Add a limit, as in `-- 3 0 3`, to test only that one for about $0.01. Each run prints its cost.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.
 - After building, `npm run test:browser` runs Playwright against a temporary server on port 4173. Install Chrome or set BROWSER_CHANNEL to msedge for installed Edge. Tests capture screenshots under test-results.
 
 ## Limits and next step
 
-Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. No real SMS, typing indicator, takeover or timeouts yet. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts.
+Sign-in lasts 30 days unless you log out. The API derives ownership from the session and rejects sender fields from the browser. Only saved messages persist. Refreshing clears drafts. The UI is English-only. Agents reply in English, Hinglish or Hindi. Other languages are not detected. No real SMS or typing indicator yet. Owners have 15 minutes to respond before the resident is told they are late. Set `ESCALATION_TIMEOUT_MINUTES` in `.env` to change it, for example to 1 for a demo. After restart, unfinished runs are marked failed without repeating the paid call. Ask again to retry. Pending human decisions survive restarts.
 
 See [decisions](docs/decisions.md) and [release notes](CHANGELOG.md). Codex assisted with stack comparison, implementation, tests and documentation.

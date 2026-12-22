@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import type { User } from "../src/chat";
+import { languages, type Language } from "../src/language";
 
 // Send an account request and treat a 401 as a signed-out session.
 async function request(path: string, data?: object) {
@@ -53,6 +54,7 @@ export function Account({
   const [phone, number] = useState(user?.phone || "");
   const [otp, code] = useState("");
   const [name, edit] = useState(user?.name || "");
+  const [language, speak] = useState<Language>(user?.language || "en");
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   // Submit the current account step and prevent duplicate requests.
@@ -77,6 +79,7 @@ export function Account({
         done(
           await request(user ? "/users/me" : "/auth/complete-profile", {
             name,
+            language,
           }),
         );
     } catch (e) {
@@ -186,6 +189,21 @@ export function Account({
                   onInput={(e) => edit(e.currentTarget.value)}
                 />
               </label>
+              <label>
+                Preferred language
+                <select
+                  value={language}
+                  onChange={(e) => speak(e.currentTarget.value as Language)}
+                >
+                  {Object.entries(languages).map(([id, label]) => (
+                    <option value={id}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <small>
+                Agents reply in the language you write in. They use this one
+                when a message is too short to tell.
+              </small>
             </>
           )}
           {error && <div role="alert">{error}</div>}

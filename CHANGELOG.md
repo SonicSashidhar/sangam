@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.14.0 — Repeated search, personal notes and takeover states
+
+- The agent can search older chat up to three times per question. When no word matches, it reads the resident's own recent requests to find synonyms. `npm run bench:search` compares limits.
+- Owners can add a note for one person that applies in every chat they have with that agent. In groups the agent is told to state the outcome and keep the reason private.
+- Owners can take over from any of their agent's latest replies in a group, not just from a pending review.
+- Takeover is now an escalation state, `TAKEN_OVER`. Every takeover and hand-back is audited and shown in the inbox.
+- Shortened the fixed system prompt from 626 to 408 words. Decision and recall scores match the old prompt.
+- An escalation that also cites an FAQ is kept instead of being discarded as invalid.
+- Agents reply in English, Hinglish or Hindi to match the latest message. People can choose a preferred language in their profile, used when a message is too short to tell.
+- Agents can cite replies the owner wrote or approved, so they can answer questions about a request's status. Word filters on questions and replies are gone: they rejected correct answers such as "not confirmed yet".
+- Escalations time out after 15 minutes by default. The resident gets one holding message, the inbox marks the request overdue, and the owner can still answer. Deadlines survive restarts.
+- A newer owner reply replaces an older one. Medical refusals that cite an FAQ are no longer discarded.
+- `npm run demo` adds five users and three agents with notes and past chats.
+- The database upgrades to version 19 on first start. Earlier releases cannot open it afterwards.
+
 ## v0.13.2 — Personal group search
 
 - Limited group search to the last 500 messages in the requester's exchanges with the addressed agent, including automated and owner replies. The five best matches are returned in chronological order.

@@ -1,5 +1,6 @@
 import { registerAgents, owned, directory } from "./agents.ts";
 import { failure, type deepseek, type Outcome } from "./society.ts";
+import { detect, phrases, type Language } from "./language.ts";
 import { registerRooms } from "./rooms.ts";
 import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
@@ -27,17 +28,19 @@ import { openMessages } from "./messages.ts";
 export function createApp(
   path = ":memory:",
   ask?: ReturnType<typeof deepseek>,
+  timeout = 15 * 60_000,
 ) {
   const app = Fastify({
     bodyLimit: 8192,
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   });
   const db = openDatabase(path);
-  const store = openMessages(db);
+  const store = openMessages(db, timeout);
   let closed = false;
   // Close storage and prevent late agent responses from writing to it.
   app.addHook("onClose", async () => {
     closed = true;
+    clearInterval(overdue);
     store.close();
   });
   const streams = new Map<
@@ -158,6 +161,16 @@ export function createApp(
     for (const [stream, meta] of streams)
       if (meta.user === owner && meta.expires > Date.now()) stream.write(event);
   }
+  // Deadlines live in SQLite, so the first check after a restart catches any that passed.
+  function expire() {
+    for (const { trigger, message } of store.expire()) {
+      if (message) publish(message);
+      notifyOwner(trigger);
+    }
+  }
+  const overdue = setInterval(expire, Math.min(5000, timeout));
+  overdue.unref();
+  app.addHook("onReady", async () => expire());
   // Limit note management to the owned agent in this group or private conversation.
   function noteAgent(room: string, user: string, query: unknown) {
     const selected = (query as { agent?: string }).agent;
@@ -175,36 +188,39 @@ export function createApp(
     return store.notes(agentId, req.room);
   });
   // Store a temporary fact with an optional exclusive expiry.
-  app.post<{ Body: Pick<Note, "scope" | "text" | "expires"> }>(
-    "/notes",
-    async (req, reply) => {
-      const agentId = noteAgent(req.room, req.account!.id, req.query);
-      if (!agentId) return reply.code(403).send();
-      const body = req.body;
-      if (
-        !body ||
-        !["agent", "room"].includes(body.scope) ||
-        (rooms.agentChat(req.room) && body.scope !== "room") ||
-        typeof body.text !== "string" ||
-        !body.text.trim() ||
-        body.text.length > 500 ||
-        Object.keys(body).length !== 3 ||
-        (body.expires !== null &&
-          (!Number.isSafeInteger(body.expires) ||
-            body.expires <= Date.now() ||
-            body.expires > 8640000000000000))
-      )
-        return reply.code(400).send();
-      store.addNote(
-        agentId,
-        body.scope,
-        body.text.trim(),
-        body.expires,
-        req.room,
-      );
-      return reply.code(201).send(store.notes(agentId, req.room));
-    },
-  );
+  app.post<{
+    Body: Pick<Note, "scope" | "text" | "expires"> & { resident?: string };
+  }>("/notes", async (req, reply) => {
+    const agentId = noteAgent(req.room, req.account!.id, req.query);
+    if (!agentId) return reply.code(403).send();
+    const body = req.body;
+    if (
+      !body ||
+      !["agent", "room", "user"].includes(body.scope) ||
+      (rooms.agentChat(req.room) && body.scope !== "room") ||
+      (body.scope === "user" &&
+        (typeof body.resident !== "string" ||
+          !rooms.role(req.room, body.resident))) ||
+      typeof body.text !== "string" ||
+      !body.text.trim() ||
+      body.text.length > 500 ||
+      Object.keys(body).length !== (body.scope === "user" ? 4 : 3) ||
+      (body.expires !== null &&
+        (!Number.isSafeInteger(body.expires) ||
+          body.expires <= Date.now() ||
+          body.expires > 8640000000000000))
+    )
+      return reply.code(400).send();
+    store.addNote(
+      agentId,
+      body.scope,
+      body.text.trim(),
+      body.expires,
+      req.room,
+      body.resident,
+    );
+    return reply.code(201).send(store.notes(agentId, req.room));
+  });
   // Return the updated list so the owner can see the remaining overrides.
   app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
     const agentId = noteAgent(req.room, req.account!.id, req.query);
@@ -220,6 +236,20 @@ export function createApp(
     if (!store.ownedBy(owner)) return reply.code(403).send();
     return store.inbox(owner);
   });
+  // Let the owner join a live group conversation from any reply by their agent.
+  app.post<{ Body: { message: number } }>(
+    "/escalations",
+    async (req, reply) => {
+      const message = req.body?.message;
+      if (!Number.isSafeInteger(message) || message < 1)
+        return reply.code(400).send();
+      const saved = store.takeOver(message, req.account!.id);
+      if (typeof saved === "number") return reply.code(saved).send();
+      for (const m of saved) publish(m);
+      notifyOwner(message);
+      return reply.code(201).send(saved[0]);
+    },
+  );
   // Accept a server-side draft or the exact text written by the owner.
   app.post<{ Params: { id: string }; Body: ReviewCommand }>(
     "/escalations/:id/resolve",
@@ -252,52 +282,55 @@ export function createApp(
   );
   const active = new Set<string>();
   // Run a mention within concurrency limits and publish the saved outcome.
-  async function respond(m: Message, target: AgentSummary) {
-    let result: Outcome = failure("NO_KEY");
+  async function respond(
+    m: Message,
+    target: AgentSummary,
+    preferred: Language,
+  ) {
     const question = m.text.replace(mentionPattern(target.handle), " ").trim();
+    const say = phrases[detect(question, preferred)];
+    let result: Outcome = failure("NO_KEY", say.unavailable);
     const slot = m.room + ":" + m.sender + ":" + target.id;
     if (!question)
       result = {
         action: "ANSWER",
         reason: "CONVERSATIONAL",
-        reply: `What would you like to ask ${target.name}?`,
+        reply: say.empty(target.name),
         input: 0,
         output: 0,
       };
     else if (ask && active.size < 4 && !active.has(slot)) {
       active.add(slot);
       try {
-        const agent = store.agent(target.id, m.room);
+        const agent = store.agent(target.id, m.room, m.sender);
         result = await ask(
           [...store.context(m, target.id), { role: "user", content: question }],
           agent,
-          m.name,
+          { name: m.name, language: preferred },
           store.discussion(m, target.id),
-          (query) => (closed ? [] : store.search(m, target.id, query)),
+          (query) =>
+            closed ? { matches: [] } : store.search(m, target.id, query),
+          store.ownerReplies(m, target.id),
         );
         // Discard an answer if settings or active notes changed mid-request.
         if (
           !closed &&
-          JSON.stringify(store.agent(target.id, m.room)) !==
+          JSON.stringify(store.agent(target.id, m.room, m.sender)) !==
             JSON.stringify(agent)
         )
           result = {
-            ...failure("CONTEXT_CHANGED"),
+            ...failure("CONTEXT_CHANGED", say.changed),
             input: result.input,
             output: result.output,
+            searches: result.searches,
             searchHits: result.searchHits,
-            reply: "Agent information changed. Please ask again.",
           };
       } catch {
-        result = failure("PROVIDER_ERROR");
+        result = failure("PROVIDER_ERROR", say.unavailable);
       } finally {
         active.delete(slot);
       }
-    } else if (ask)
-      result = {
-        ...failure("BUSY"),
-        reply: "I’m still handling another request. Please ask again shortly.",
-      };
+    } else if (ask) result = failure("BUSY", say.busy);
     if (closed) return;
     const saved = store.answer(m, target.id, result);
     if (saved) publish(saved);
@@ -451,7 +484,7 @@ export function createApp(
       reply.code(201).send(message);
       if (detailFor) notifyOwner(detailFor);
       else if (target)
-        void respond(message, target).catch(() =>
+        void respond(message, target, account!.language).catch(() =>
           app.log.error("Could not store the agent reply"),
         );
       return reply;

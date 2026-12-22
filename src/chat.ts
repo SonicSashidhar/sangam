@@ -1,4 +1,11 @@
-export type User = { id: string; name: string; phone: string };
+import type { Language } from "./language.ts";
+
+export type User = {
+  id: string;
+  name: string;
+  phone: string;
+  language: Language;
+};
 export type Send = {
   id: string;
   text: string;
@@ -37,7 +44,7 @@ export type Review = {
   chatRef: string | null;
   roomName: string;
   id: number;
-  status: "OPEN" | "CLOSED";
+  status: "OPEN" | "TIMED_OUT" | "TAKEN_OVER" | "CLOSED";
   agent: string;
   requester: string;
   question: string;
@@ -45,17 +52,19 @@ export type Review = {
   created: number;
   summary: string;
   draft: string;
-  active: number;
   revision: number;
   details: string[];
   sent: string | null;
   actor: string | null;
   action: Resolution["action"] | null;
+  history: { actor: string; action: string; time: number }[];
 };
 
 export type Note = {
   id: number;
-  scope: "agent" | "room";
+  scope: "agent" | "room" | "user";
+  resident: string | null;
+  person: string | null;
   text: string;
   created: number;
   expires: number | null;

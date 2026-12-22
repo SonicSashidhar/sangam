@@ -135,12 +135,12 @@ export function registerAgents(
           !question ||
           !answer ||
           seen.has(key) ||
-          /^note_\d+$/.test(key) ||
+          /^(?:note|owner)_\d+$/.test(key) ||
           key === "__proto__"
         )
           return reply.code(400).send({
             error:
-              "Give each FAQ a unique question and a complete answer. Note IDs are reserved.",
+              "Give each FAQ a unique question and a complete answer. Note and owner reply IDs are reserved.",
           });
         seen.add(key);
         entries.set(question, answer);

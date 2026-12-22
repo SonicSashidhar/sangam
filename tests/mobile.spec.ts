@@ -79,6 +79,7 @@ test("register, rename, log out and return to a saved profile", async ({
   await page.screenshot({ path: "test-results/signin.png" });
   await login(page, "/", "9000000033");
   await page.getByLabel("Display name").fill("Nisha");
+  await page.getByLabel("Preferred language").selectOption("hinglish");
   await page.getByRole("button", { name: "Enter chat" }).click();
   await expect(page.getByText(/No chats yet/)).toBeVisible();
   await page.getByRole("button", { name: "My profile" }).click();
@@ -86,6 +87,8 @@ test("register, rename, log out and return to a saved profile", async ({
     "readonly",
     "",
   );
+  await expect(page.getByLabel("Preferred language")).toHaveValue("hinglish");
+  await page.screenshot({ path: "test-results/profile.png" });
   await page.getByLabel("Display name").fill("Nisha K");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByTitle("Nisha K · Profile")).toBeVisible();

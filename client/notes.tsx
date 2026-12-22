@@ -1,5 +1,10 @@
 import { useEffect, useState } from "preact/hooks";
-import { type AgentSummary, type Note, type Room } from "../src/chat";
+import {
+  type AgentSummary,
+  type Note,
+  type Person,
+  type Room,
+} from "../src/chat";
 
 const date = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
@@ -29,6 +34,14 @@ export function Notes({
         if (res.ok) list(await res.json());
       })
       .catch(() => list([]));
+  }, []);
+  const [people, meet] = useState<Person[]>([]);
+  useEffect(() => {
+    fetch("/rooms/" + room.id)
+      .then(async (res) => {
+        if (res.ok) meet((await res.json()).members);
+      })
+      .catch(() => meet([]));
   }, []);
   const selected = chats.find((c) => c.id === id);
   return (
@@ -67,6 +80,7 @@ export function Notes({
         refresh={refresh}
         room={selected ?? room}
         personal={!!selected}
+        people={selected ? [] : people}
       />
     </div>
   );
@@ -78,11 +92,13 @@ function NoteEditor({
   room,
   refresh,
   personal,
+  people,
 }: {
   agent: AgentSummary;
   room: { id: string; name: string };
   refresh: () => void;
   personal: boolean;
+  people: Person[];
 }) {
   const [notes, set] = useState<Note[]>();
   const [busy, wait] = useState(false);
@@ -104,7 +120,7 @@ function NoteEditor({
       }
       if (!response.ok) throw Error();
       const rows: Note[] = await response.json();
-      set(personal ? rows.filter((n) => n.scope === "room") : rows);
+      set(personal ? rows.filter((n) => n.scope !== "agent") : rows);
       if (options)
         say(options.method === "POST" ? "Note saved." : "Note deleted.");
       return true;
@@ -141,6 +157,7 @@ function NoteEditor({
           const data = new FormData(form);
           const text = String(data.get("text")).trim();
           if (!text) return fail("Enter a note.");
+          const scope = String(data.get("scope"));
           const until = data.get("until");
           const expires = until ? Date.parse(until + ":00+05:30") : null;
           if (expires !== null && !(expires > Date.now()))
@@ -149,7 +166,13 @@ function NoteEditor({
             await request("/notes", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ scope: data.get("scope"), text, expires }),
+              body: JSON.stringify({
+                ...(scope.startsWith("user:")
+                  ? { scope: "user", resident: scope.slice(5) }
+                  : { scope }),
+                text,
+                expires,
+              }),
             })
           )
             form.reset();
@@ -164,8 +187,8 @@ function NoteEditor({
           </small>
         ) : (
           <small>
-            Only you see these notes. The agent can share facts in chat. Leave
-            out personal details.
+            Only you see these notes. The agent can share facts in chat, and
+            group members see its replies. Leave out personal details.
           </small>
         )}
         <label>
@@ -175,6 +198,11 @@ function NoteEditor({
             <option value="room">
               {personal ? "Private DM" : "This group"} · {room.name}
             </option>
+            {people.map((p) => (
+              <option value={"user:" + p.id}>
+                Only {p.name} · all chats with {agent.handle}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -224,7 +252,9 @@ function NoteEditor({
                     ? personal
                       ? "Private DM"
                       : "This group"
-                    : "All conversations"}
+                    : n.scope === "user"
+                      ? "Only " + n.person
+                      : "All conversations"}
                 </strong>
                 <p>{n.text}</p>
                 <small>

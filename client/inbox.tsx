@@ -12,16 +12,18 @@ import {
 export function Inbox({
   signal,
   room,
+  start,
   back,
   refresh,
 }: {
   signal: InboxSignal;
   room: Room;
+  start: string;
   back: () => void;
   refresh: () => void;
 }) {
   const [items, set] = useState<Review[]>();
-  const [view, tab] = useState("Pending");
+  const [view, tab] = useState(start);
   const choices = signal.agents.filter((a) => room.agents.includes(a.id));
   const [selected, select] = useState("");
   const agent = choices.find((a) => a.id === selected) ?? choices[0];
@@ -52,7 +54,9 @@ export function Inbox({
   const shown = items?.filter((row) =>
     resolved
       ? row.status === "CLOSED"
-      : row.status === "OPEN" && !!row.active === (view === "Active"),
+      : view === "Active"
+        ? row.status === "TAKEN_OVER"
+        : row.status === "OPEN" || row.status === "TIMED_OUT",
   );
   return (
     <main class="inbox">
@@ -79,8 +83,9 @@ export function Inbox({
           >
             {name === "Pending"
               ? "Pending · " +
-                (items?.filter((r) => r.status === "OPEN" && !r.active)
-                  .length ?? signal.count)
+                (items?.filter(
+                  (r) => r.status === "OPEN" || r.status === "TIMED_OUT",
+                ).length ?? signal.count)
               : name}
           </button>
         ))}
@@ -132,6 +137,15 @@ export function Inbox({
   );
 }
 
+// Describe each audited decision in the order it happened.
+const done: Record<string, string> = {
+  JOIN: "took over",
+  BACK: "handed back to AI",
+  APPROVE: "approved the suggestion",
+  EDIT: "edited and approved",
+  REPLY: "replied",
+  DECLINE: "declined",
+};
 // Keep the suggested text separate from the owner’s unsent edits.
 function Card({
   item: r,
@@ -169,7 +183,10 @@ function Card({
         if (body.action === "JOIN")
           onSent("You’re assisting " + r.requester + ".", "Active");
         else if (body.action === "BACK")
-          onSent("AI resumed. Review still pending.", "Pending");
+          onSent(
+            r.draft ? "AI resumed. Review still pending." : "AI resumed.",
+            "Pending",
+          );
         else {
           type("");
           onSent("Reply sent to the chat.");
@@ -184,10 +201,17 @@ function Card({
   return (
     <div class="review">
       <div class="reason">
-        {r.reason === "APPROVAL_REQUIRED"
-          ? "Approval required"
-          : "Information needed"}
+        {!r.draft
+          ? "You stepped in"
+          : r.reason === "APPROVAL_REQUIRED"
+            ? "Approval required"
+            : "Information needed"}
       </div>
+      {r.status === "TIMED_OUT" && (
+        <div class="overdue">
+          Overdue · {r.requester} was told you haven’t replied yet
+        </div>
+      )}
       <h2>{r.requester}</h2>
       {r.chatRef && <small>Chat reference · {r.chatRef}</small>}
       <small>
@@ -205,7 +229,18 @@ function Card({
       ))}
       <b>Conversation summary</b>
       {r.summary || r.question}
-      {!!r.active ? (
+      {r.history.map((h) => (
+        <small>
+          {h.actor} {done[h.action]} ·{" "}
+          {new Date(h.time).toLocaleString("en-IN", {
+            day: "numeric",
+            month: "short",
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </small>
+      ))}
+      {r.status === "TAKEN_OVER" ? (
         <>
           <label>
             Reply as yourself
@@ -232,8 +267,10 @@ function Card({
             </button>
           </div>
           <small>
-            Finish closes the review and resumes AI. Hand back alone keeps it
-            pending.
+            Finish sends your answer and resumes AI.{" "}
+            {r.draft
+              ? "Hand back alone keeps the review pending."
+              : "Hand back resumes AI without another message."}
           </small>
           <button
             disabled={busy || !!text.trim()}
@@ -248,16 +285,18 @@ function Card({
       ) : r.status === "CLOSED" ? (
         <>
           <b>
-            {r.action === "DECLINE"
-              ? "Declined"
-              : r.action === "REPLY"
-                ? "Written"
-                : r.action === "EDIT"
-                  ? "Edited and approved"
-                  : "Approved"}{" "}
-            by {r.actor}
+            {!r.action
+              ? "Handed back"
+              : r.action === "DECLINE"
+                ? "Declined"
+                : r.action === "REPLY"
+                  ? "Written"
+                  : r.action === "EDIT"
+                    ? "Edited and approved"
+                    : "Approved"}{" "}
+            by {r.actor ?? r.history.at(-1)?.actor}
           </b>
-          <div class="draft">{r.sent}</div>
+          {r.sent && <div class="draft">{r.sent}</div>}
         </>
       ) : (
         <>

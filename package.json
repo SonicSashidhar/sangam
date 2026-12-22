@@ -1,14 +1,16 @@
 {
   "name": "sangam",
-  "version": "0.13.2",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "tsx watch --include .env src/server.ts",
     "build": "tsc --noEmit && vite build",
     "start": "tsx src/server.ts --production",
+    "demo": "tsx src/demo.ts",
     "test": "tsx --test tests/*.test.ts",
     "test:browser": "playwright test",
+    "bench:search": "tsx tests/search.bench.ts",
     "eval": "tsx --test tests/society.eval.ts"
   },
   "engines": {

@@ -8,12 +8,88 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 16) return db;
+  if (version === 19) return db;
+  // Give each escalation a stored deadline, so a restart cannot lose a timeout.
+  function addTimeouts() {
+    db.exec(`PRAGMA foreign_keys=OFF;
+      BEGIN IMMEDIATE;
+      ALTER TABLE messages ADD COLUMN holding INTEGER NOT NULL DEFAULT 0;
+      DROP INDEX IF EXISTS first_answer;
+      CREATE UNIQUE INDEX first_answer ON messages(reply_to) WHERE agent IS NOT NULL AND reviewed_by IS NULL AND holding=0;
+      CREATE UNIQUE INDEX one_holding ON messages(reply_to) WHERE holding=1;
+      CREATE TABLE escalations_v19(
+        id INTEGER PRIMARY KEY, run_id INTEGER UNIQUE NOT NULL REFERENCES agent_runs(id),
+        status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','TIMED_OUT','TAKEN_OVER','ANSWERED','CLOSED')),
+        created_at INTEGER NOT NULL, resolution_id INTEGER UNIQUE REFERENCES messages(seq), due_at INTEGER
+      ) STRICT;
+      INSERT INTO escalations_v19 SELECT id,run_id,status,created_at,resolution_id,
+        CASE WHEN status='OPEN' THEN ${Date.now() + 15 * 60_000} END FROM escalations;
+      DROP TABLE escalations;
+      ALTER TABLE escalations_v19 RENAME TO escalations;
+      CREATE INDEX overdue ON escalations(due_at) WHERE status='OPEN';
+      UPDATE agents SET escalation_rules=replace(escalation_rules,'Ask the secretary before','Ask the owner before') WHERE id='society';`);
+    if (db.prepare("PRAGMA foreign_key_check").get())
+      throw Error("Invalid reference in timeout migration");
+    db.exec("PRAGMA user_version=19; COMMIT; PRAGMA foreign_keys=ON;");
+    return db;
+  }
+  if (version === 18) return addTimeouts();
+  // Remember each person's language and stop the seeded agents asking for English.
+  function addLanguage() {
+    db.exec(`BEGIN IMMEDIATE;
+      ALTER TABLE users ADD COLUMN language TEXT NOT NULL DEFAULT 'en' CHECK(language IN ('en','hinglish','hi'));
+      UPDATE agents SET behaviour=replace(behaviour,'Use friendly, concise English.','Be friendly and concise.') WHERE id='society';
+      UPDATE agents SET behaviour=replace(behaviour,'Use concise friendly English.','Be friendly and concise.') WHERE id='maintenance';
+      PRAGMA user_version=18; COMMIT;`);
+    return addTimeouts();
+  }
+  if (version === 17) return addLanguage();
+  // Make takeover an escalation state, audit it, and let a note follow one person.
+  function addReviewStates() {
+    db.exec(`PRAGMA foreign_keys=OFF;
+      BEGIN IMMEDIATE;
+      ALTER TABLE context_notes ADD COLUMN resident TEXT REFERENCES users(id);
+      ALTER TABLE agent_runs ADD COLUMN searches INTEGER;
+      CREATE TABLE escalations_v17(
+        id INTEGER PRIMARY KEY, run_id INTEGER UNIQUE NOT NULL REFERENCES agent_runs(id),
+        status TEXT NOT NULL DEFAULT 'OPEN' CHECK(status IN ('OPEN','TAKEN_OVER','ANSWERED','CLOSED')),
+        created_at INTEGER NOT NULL, resolution_id INTEGER UNIQUE REFERENCES messages(seq)
+      ) STRICT;
+      INSERT INTO escalations_v17 SELECT e.id,e.run_id,
+        CASE WHEN e.status='OPEN' AND r.trigger_message_id IN (SELECT trigger FROM takeovers)
+          THEN 'TAKEN_OVER' ELSE e.status END,
+        e.created_at,e.resolution_id FROM escalations e JOIN agent_runs r ON r.id=e.run_id;
+      DROP TABLE escalations;
+      ALTER TABLE escalations_v17 RENAME TO escalations;
+      CREATE TABLE audit_v17(
+        id INTEGER PRIMARY KEY, escalation_id INTEGER NOT NULL REFERENCES escalations(id),
+        actor TEXT NOT NULL REFERENCES users(id),
+        action TEXT NOT NULL CHECK(action IN ('APPROVE','EDIT','REPLY','DECLINE','JOIN','BACK')),
+        original_draft TEXT, sent_text TEXT, created_at INTEGER NOT NULL
+      ) STRICT;
+      INSERT INTO audit_v17(escalation_id,actor,action,original_draft,sent_text,created_at)
+        SELECT escalation_id,actor,action,original_draft,sent_text,created_at FROM audit_events
+        UNION ALL
+        SELECT e.id,m.sender,t.kind,NULL,NULL,m.time FROM takeover_events t
+          JOIN messages m ON m.seq=t.message JOIN agent_runs r ON r.trigger_message_id=m.reply_to
+          JOIN escalations e ON e.run_id=r.id WHERE t.kind IN ('JOIN','BACK')
+        ORDER BY created_at;
+      DROP TABLE audit_events;
+      ALTER TABLE audit_v17 RENAME TO audit_events;
+      CREATE UNIQUE INDEX final_decision ON audit_events(escalation_id) WHERE action NOT IN ('JOIN','BACK');
+      CREATE INDEX audit_history ON audit_events(escalation_id);
+      DROP TABLE takeovers;`);
+    if (db.prepare("PRAGMA foreign_key_check").get())
+      throw Error("Invalid reference in takeover migration");
+    db.exec("PRAGMA user_version=17; COMMIT; PRAGMA foreign_keys=ON;");
+    return addLanguage();
+  }
+  if (version === 16) return addReviewStates();
   // NULL means no search, zero means a search found no matches.
   function addSearchUsage() {
     db.exec(`BEGIN IMMEDIATE; ALTER TABLE agent_runs ADD COLUMN search_hits INTEGER;
       PRAGMA user_version=16; COMMIT;`);
-    return db;
+    return addReviewStates();
   }
   if (version === 15) return addSearchUsage();
   // Keep live routing separate from the immutable chat and review history.

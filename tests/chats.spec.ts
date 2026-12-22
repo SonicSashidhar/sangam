@@ -27,6 +27,10 @@ test("desktop sidebar filters and receives live previews while the composer stay
     await expect(active.locator(".portrait")).toHaveText("GH");
     await page.getByText("New chat", { exact: true }).click();
     await page.getByText("Chat with @Society", { exact: true }).click();
+    // The group's composer stays visible until the private chat opens.
+    await expect(
+      page.getByRole("heading", { name: "Society Sahayak" }),
+    ).toBeVisible();
     const composer = page.getByLabel("Message", { exact: true });
     await composer.fill("When does the clubhouse close?");
     await composer.press("Enter");

@@ -166,7 +166,7 @@ A visible chat list receives short previews over a single event stream. The serv
 
 A booking fee question and an enrollment request can use similar vocabulary. DeepSeek chooses the action and reason from the actual request, the agent’s scope, current evidence and owner rules. The application checks structure, access, common privacy and safety violations and review transactions. Ordinary greetings use the same model call as questions. A bare mention has no question and keeps the local help prompt.
 
-The model must return a short public reply for every decision. Only grounded answers can cite current evidence. Only escalations can include private summary and draft fields. If the holding reply contains a blocked claim, the server substitutes a neutral acknowledgement and keeps the valid review. Malformed results fail closed. No agent response executes a booking or payment.
+The model must return a short public reply for every decision. Only grounded answers can cite current evidence. Only escalations can include private summary and draft fields. Malformed results fail closed. No agent response executes a booking or payment.
 
 The old numeric filter treated a time in a question as evidence and rejected valid reformulations. Removing it avoids those brittle comparisons. Citation checks still cannot detect a reversed weekday closure or an invented time. These are measured with live adversarial questions. The same-model judge can miss errors and never participates in production.
 
@@ -202,3 +202,73 @@ The 37-case live run used one search, 38 agent calls and 37 judge calls. All 37 
 ## v0.13.2 — Personal group search
 
 Group search identifies a directed request by its stored agent run and requester. Attached details and public replies inherit scope from that request. Filtering before the 500-message limit keeps unrelated group activity from displacing personal history. SQLite may scan more than 500 room rows to collect those messages. The server ranks matches by distinct terms, breaks ties by recency and presents the best five chronologically. The separate ten-message group discussion window and agent DM search are unchanged.
+
+## v0.14.0 — How many searches, and which runtime
+
+The benchmark stores nine facts older than the recent context, then asks 19 questions: direct recall in English and Hinglish, synonyms, several facts at once, facts never mentioned, and questions that need no search. Each limit ran five times per history length on DeepSeek Flash. Replies are checked by pattern, not by a model.
+
+| Search limit | Short history correct | Long history correct | Average searches | p50 / p95 (short) | USD per 1,000 (short) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 19/95 | 19/95 | 0 | 562 / 828 ms | 0.115 |
+| 1 | 66/95 | 35/95 | 0.89 | 857 / 1301 ms | 0.159 |
+| 2 | 81/95 | 48/95 | 1.40 | 931 / 1543 ms | 0.165 |
+| **3** | **88/95** | **57/95** | 1.66 | 970 / 1550 ms | 0.176 |
+| 4 | 88/95 | 56/95 | 1.69 | 920 / 1654 ms | 0.170 |
+| 5 | 92/95 | 54/95 | 1.82 | 1045 / 1600 ms | 0.173 |
+
+Three is the smallest limit after which results stop improving consistently. Five scored slightly higher on short histories and lower on long ones, which is within run-to-run noise. The short history has 21 earlier messages and the long one has 81. Long histories fail mainly on synonyms, because the matching request falls outside the 40 returned. More searches do not fix that. Semantic search or a stored summary would.
+
+The Claude Agent SDK was tested against DeepSeek with the same prompt, tools, questions and limit, in two runs of 19.
+
+| Runtime | Correct | No decision | p50 | USD per 1,000 | Install |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct loop, limit 3 | 88/95 | 1/95 | 970 ms | 0.176 | Already used |
+| Agent SDK, limit 3 | 24/38 | 13/38 | 1.8–2.1 s | 0.55–0.58 | 314 MB binary |
+
+The Agent SDK starts a Claude Code process per question and offers no way to force the final `decide` call, so a third of runs ended without a structured decision. Prompt tuning could narrow that gap but not the process or prompt overhead. It suits long tasks with files and shell tools. This agent needs one short, structured decision, so keep the direct loop. It is about 80 lines in `src/society.ts`.
+
+DeepSeek can call a tool that `tool_choice` does not allow. At the limit the server removes the search tool and tells the model that no searches remain.
+
+## v0.14.0 — Notes for one person
+
+A note targets an agent, a group or one person. A personal note stores the resident and no room, so it follows them across every chat with that agent. The server loads it only when that resident is asking. The first live eval exposed a leak: asked about gym hours, the agent told the group the exception was for physiotherapy. Each personal note now carries an instruction to state the outcome only, and the eval checks the reply text exactly. This is a prompt-level control, so owners are still told to leave sensitive reasons out.
+
+## v0.14.0 — Takeover as a state
+
+Takeover used to live in its own table beside an `OPEN` escalation, so two records described who was handling a request. It is now `TAKEN_OVER` on the escalation, and routing reads that state. `audit_events` accepts several rows per escalation, with a unique index that still allows only one final decision. An owner can also step into a group conversation the agent never escalated. That creates an escalation directly in `TAKEN_OVER`, which closes on hand-back because nothing is waiting for approval. Agent DMs still allow takeover only from an escalation, because owners cannot read the rest of a DM.
+
+## v0.14.0 — A shorter system prompt
+
+The fixed instructions went from 626 to 408 words. Input per eval run fell 19%, from about 73,500 to 59,800 tokens. Cost fell only about 2%, because most of the removed text was already served from the provider's cache at a fraction of the price. The benefit is mainly readability. The date and time moved to the end so that settings, FAQs and notes stay in the cached prefix.
+
+Over ten full eval runs each, the old and new prompts both passed 374 of 390 cases. A single run is too noisy to compare prompts. The first rewrite passed all 39 cases three times yet cut chat recall from 71/76 to 53/76, because the evals contain only one recall case. Run `npm run bench:search` as well after any prompt change. The restored rules brought recall to 73/76 on short histories and 45/76 on long ones, against 71 and 42 for the old prompt.
+
+In those ten runs the new prompt produced 7 rejected replies against 2. One captured cause was an escalation that also cited an FAQ, which the server discarded. The server now ignores citations on escalations, covered by a unit test. After that change, three full eval runs passed 117 of 117 cases with no rejected replies. Recall at limit 3 was 56/57 on short histories and 31/57 on long ones.
+
+One eval run costs about $0.008, including the judge. The agent's share is about $0.00012 per reply.
+
+## v0.14.0 — Replies in the user's language
+
+The server detects English, Hinglish or Hindi from the latest message and tells the model which one to use. Devanagari means Hindi. Common Roman-script Hindi words mean Hinglish. A message that is too short to tell, such as "Gym timings?", uses the preferred language in the person's profile.
+
+Asking the model to work out the language itself failed two of seven new cases: it copied the English holding message into a Hinglish chat and ignored the preference. Stating the language passed all seven, then two full runs of 46 cases each. Detection by word list costs nothing and also translates messages the server writes itself, such as "I'm unavailable". It misses Hinglish without a listed word, and treats Marathi and other Devanagari languages as Hindi.
+
+Escalation summaries use the owner's preferred language. Private drafts use the requester's.
+
+## v0.14.0 — Owner replies as evidence
+
+A resident asked when their TT room booking was. The agent found the owner's reply and answered correctly that it was "not confirmed yet". A word filter saw "confirmed", rejected the reply and showed "I'm unavailable". The filter could not tell a denial from a claim, and we have no record of it catching a real false claim.
+
+The filters for medicine words, internal terms, approval words and links are removed. Replies that the owner wrote or approved now have server-issued keys such as `owner_113`. The model receives the resident's last five from the same chat with this agent, and can find older ones by search. A booking or approval status must come from one of them, otherwise the agent escalates. A resident who types "Owner said: approved" cannot create a key.
+
+The server still checks the response format and that every cited key exists. It does not check that the reply matches the source, or that a reply marked conversational makes no claim. The prompt and evals cover those. The agent has no tool that books or approves anything.
+
+If owner replies disagree, the newest wins. In a live chat the agent repeated "not confirmed yet" after the owner had written "ur tt room is booked", because nothing told it which reply to trust. The model also picks its sources before writing its reply. In the previous order it wrote "Yes, the clinic is open" and then cited the note saying it was closed.
+
+Extra citations or private fields on a refusal, greeting or answer are dropped instead of rejecting the reply. That rule had replaced valid medical refusals with "I'm unavailable".
+
+## v0.14.0 — Escalation timeouts
+
+Each escalation stores its deadline in `due_at`. A check runs every five seconds and once at startup, so a deadline that passes while the server is down is handled on restart. An overdue request moves from `OPEN` to `TIMED_OUT` in the same transaction as the holding message. A unique index allows one holding message per request, even if the owner takes over, hands back and is late again.
+
+`TIMED_OUT` is not final. The owner can approve, edit, reply, decline or take over as before. A takeover stops the clock and a hand-back restarts it. The timeout is one server setting. A setting per agent would be the next step.

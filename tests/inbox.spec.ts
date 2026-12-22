@@ -426,3 +426,73 @@ test("owner tests and shares an unpublished agent with a private DM at 360px", a
     await app.close();
   }
 });
+
+test("owner takes over an answered chat and adds a note for one person at 360px", async ({
+  page,
+  browser,
+}) => {
+  let calls = 0;
+  const app = createApp(":memory:", async (_messages, agent) => ({
+    action: "ANSWER",
+    reason: "GROUNDED",
+    reply: agent.notes[0]?.text ?? "Reply " + ++calls,
+  }));
+  await app.register(fastifyStatic, { root: resolve("dist") });
+  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  const resident = await browser.newPage({
+    viewport: { width: 360, height: 640 },
+  });
+  // Send from the resident's phone.
+  const ask = async (text: string) => {
+    await resident.getByRole("textbox").fill(text);
+    await resident.getByRole("button", { name: "Send" }).click();
+  };
+  try {
+    await login(page, url);
+    await login(resident, url, "9000000002");
+    await ask("@Society First?");
+    await ask("@Society Second?");
+    await expect(page.getByText("Reply 2")).toBeVisible();
+    // Only the newest reply offers takeover, and only to the agent owner.
+    await expect(page.getByRole("button", { name: "Take over" })).toHaveCount(
+      1,
+    );
+    await expect(
+      resident.getByRole("button", { name: "Take over" }),
+    ).toHaveCount(0);
+    await page.screenshot({ path: "test-results/takeover-chat.png" });
+    await page.getByRole("button", { name: "Take over" }).click();
+    await expect(page.getByText("You stepped in")).toBeVisible();
+    await expect(
+      resident.getByText(/Priya is now assisting Rahul/),
+    ).toBeVisible();
+    await ask("@Society Still there?");
+    await expect(page.getByText(/Still there/)).toBeVisible();
+    expect(calls).toBe(2);
+    await page.getByLabel("Reply as yourself").fill("Yes, I am here.");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(resident.getByText("Yes, I am here.")).toBeVisible();
+    await page.getByRole("button", { name: "Hand back to AI" }).click();
+    await expect(
+      resident.getByText(/Priya handed Rahul back to @Society/),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Resolved" }).click();
+    await expect(page.getByText(/Handed back by Priya/)).toBeVisible();
+    await expect(page.getByText(/Priya took over/)).toBeVisible();
+    await page.screenshot({ path: "test-results/takeover-history.png" });
+    await page.getByRole("button", { name: "Notes" }).click();
+    await page.getByLabel("Applies to").selectOption("user:demo-2");
+    await page.getByLabel("Note", { exact: true }).fill("Delivery is free.");
+    await page.getByText("Save note").click();
+    await expect(page.getByText("Only Rahul", { exact: true })).toBeVisible();
+    expect(
+      await page.locator(".reviews").evaluate((el) => el.scrollWidth),
+    ).toBeLessThanOrEqual(360);
+    await page.screenshot({ path: "test-results/person-note.png" });
+    await ask("@Society Delivery?");
+    await expect(resident.getByText("Delivery is free.")).toBeVisible();
+  } finally {
+    await resident.close();
+    await app.close();
+  }
+});

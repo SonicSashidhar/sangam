@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { User } from "./chat.ts";
+import { isLanguage } from "./language.ts";
 
 type Identity = User & { expires: number };
 declare module "fastify" {
@@ -139,25 +140,42 @@ export function registerAuth(
       return reply
         .code(400)
         .send({ error: "Enter a name of 1 to 40 characters." });
+    const language = (req.body as { language?: unknown }).language ?? "en";
+    if (!isLanguage(language))
+      return reply.code(400).send({ error: "Choose a listed language." });
     const phone = String(step.phone);
     db.prepare(
-      "INSERT INTO users VALUES(?,?,?) ON CONFLICT(phone) DO NOTHING",
-    ).run(randomUUID(), phone, name);
+      "INSERT INTO users(id,phone,name,language) VALUES(?,?,?,?) ON CONFLICT(phone) DO NOTHING",
+    ).run(randomUUID(), phone, name, language);
     return login(req, reply, byPhone.get(phone) as User);
   });
   // Return the account attached to this session.
   app.get("/auth/me", async (req) => req.account);
-  // Change only the display name and notify connected clients.
+  // Change only the display name and language, and share a new name with connected clients.
   app.patch("/users/me", async (req, reply) => {
     const name = nameOf(req.body);
-    if (!name || Object.keys(req.body as object).some((k) => k !== "name"))
+    const { id, phone, ...current } = req.account!;
+    const language =
+      (req.body as { language?: unknown } | null)?.language ?? current.language;
+    if (
+      !name ||
+      !isLanguage(language) ||
+      Object.keys(req.body as object).some(
+        (k) => k !== "name" && k !== "language",
+      )
+    )
       return reply.code(400).send({
-        error: "Only your display name can be changed. Use 1 to 40 characters.",
+        error:
+          "Only your display name and language can be changed. Use 1 to 40 characters for the name.",
       });
-    const { id, phone } = req.account!;
-    db.prepare("UPDATE users SET name=? WHERE id=?").run(name, id);
-    rename({ id, name, phone });
-    return { id, name, phone };
+    db.prepare("UPDATE users SET name=?,language=? WHERE id=?").run(
+      name,
+      language,
+      id,
+    );
+    const user = { id, name, phone, language };
+    if (name !== current.name) rename(user);
+    return user;
   });
   // Revoke the session and clear its browser cookie.
   app.post("/auth/logout", async (req, reply) => {

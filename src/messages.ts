@@ -1,6 +1,6 @@
 import { mention, type Agent, type Outcome } from "./society.ts";
 import type { DatabaseSync } from "node:sqlite";
-import type { Message, Send, Resolution, Review } from "./chat.ts";
+import type { Message, Send, Resolution, Review, Note } from "./chat.ts";
 
 // Keep the original storage key so the renamed demo retains its history.
 const room = "sharma-general-store";
@@ -65,7 +65,33 @@ export function openMessages(db: DatabaseSync) {
   const openRequest =
     db.prepare(`SELECT 1 FROM escalations e JOIN agent_runs r ON e.run_id=r.id
     JOIN messages q ON q.seq=r.trigger_message_id WHERE e.status='OPEN' AND q.seq=? AND q.sender=? AND q.room=?`);
+  // Only the current room and agent-wide notes can reach this invocation.
+  function notes() {
+    return db
+      .prepare(
+        `SELECT id, CASE WHEN room IS NULL THEN 'agent' ELSE 'room' END AS scope,
+      text,created,expires FROM context_notes
+      WHERE agent='society' AND (room IS NULL OR room=?) AND (expires IS NULL OR expires>?)
+      ORDER BY room IS NULL, id DESC`,
+      )
+      .all(room, Date.now()) as Note[];
+  }
   return {
+    notes,
+    // Derive the room and agent on the server instead of accepting arbitrary IDs.
+    addNote(scope: Note["scope"], text: string, expires: number | null) {
+      db.prepare(
+        "INSERT INTO context_notes(agent,room,text,created,expires) VALUES('society',?,?,?,?)",
+      ).run(scope === "room" ? room : null, text, Date.now(), expires);
+    },
+    // Limit deletion to notes managed from this room.
+    deleteNote(id: number) {
+      return db
+        .prepare(
+          "DELETE FROM context_notes WHERE id=? AND agent='society' AND (room IS NULL OR room=?)",
+        )
+        .run(id, room).changes;
+    },
     // Restrict inbox notifications and actions to the seeded agent's owner.
     owner() {
       return String(ownerQuery.get()!.owner);
@@ -176,11 +202,12 @@ export function openMessages(db: DatabaseSync) {
     },
     // Load the current society agent settings for the next decision.
     agent() {
-      return db
+      const settings = db
         .prepare(
           "SELECT name,purpose,behaviour,knowledge,escalation_rules FROM agents WHERE id='society'",
         )
-        .get() as Agent;
+        .get() as Omit<Agent, "notes">;
+      return { ...settings, notes: notes() };
     },
     // Store the public reply and private run outcome atomically.
     answer(m: Message, result: Outcome) {

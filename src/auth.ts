@@ -70,7 +70,9 @@ export function registerAuth(
     const path = req.routeOptions.url;
     if (
       !path ||
-      !/^\/(auth\/|users\/|messages$|events$|escalations(?:\/|$))/.test(path)
+      !/^\/(auth\/|users\/|messages$|events$|(?:escalations|notes)(?:\/|$))/.test(
+        path,
+      )
     )
       return;
     reply.header("Cache-Control", "no-store");

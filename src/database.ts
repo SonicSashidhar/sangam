@@ -8,7 +8,20 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 7) return db;
+  if (version === 8) return db;
+  // Add scoped notes without rewriting existing conversations or reviews.
+  function addNotes() {
+    db.exec(`BEGIN IMMEDIATE;
+    CREATE TABLE context_notes(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      agent TEXT NOT NULL REFERENCES agents(id), room TEXT,
+      text TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER
+    ) STRICT;
+    PRAGMA user_version=8;
+    COMMIT;`);
+    return db;
+  }
+  if (version === 7) return addNotes();
   const auditTable = `CREATE TABLE audit_events(
  id INTEGER PRIMARY KEY, escalation_id INTEGER UNIQUE NOT NULL REFERENCES escalations(id),
  actor TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL CHECK(action IN ('APPROVE','EDIT','REPLY','DECLINE')),
@@ -23,7 +36,7 @@ export function openDatabase(path: string) {
  DROP TABLE old_events;
  PRAGMA user_version=7;
  COMMIT;`);
-      return db;
+      return addNotes();
     } catch (error) {
       db.close();
       throw error;
@@ -132,7 +145,7 @@ export function openDatabase(path: string) {
     if (db.prepare("PRAGMA foreign_key_check").get())
       throw Error("Invalid reference in review migration");
     db.exec("PRAGMA user_version=7; COMMIT; PRAGMA foreign_keys=ON;");
-    return db;
+    return addNotes();
   } catch (error) {
     db.close();
     throw error;

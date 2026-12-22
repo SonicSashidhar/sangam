@@ -95,3 +95,11 @@ A model run tracks execution and cost. An escalation tracks an owner decision. T
 Pause one question. The requester can attach public follow-ups with **Add details**. This explicit link avoids asking the model to infer which request is pending. Other questions continue through normal routing.
 
 A transaction claims an OPEN escalation, records ANSWERED, writes the approved or human-authored reply, appends an audit event, closes the escalation and completes the run. No second model call may rewrite approved text. Partial unique indexes allow one initial agent answer and one reviewed answer per question. The owner’s personal reply is a one-time intervention. It does not mute the agent.
+
+## ADR 007 — Temporary context
+
+The agent owner supplies a fact once. SQLite keeps the creation time, optional expiry and room scope. A null room applies to all conversations for the agent. The server filters by room, agent and expiry at request time. Checking again before publication avoids publishing stale answers without a scheduler or a second model call.
+
+The prompt prioritizes applicable room notes over agent notes and uses the newest within a scope. Only active notes and FAQs supply valid citation keys. Code checks numeric claims and enforces restricted actions. Interpreting free text, dates and conflicting facts still depends on the model. Expiry removes a source from future requests but does not retract public messages or erase earlier conversation history.
+
+Notes are owner-only in the app, shared with DeepSeek for inference, and intended for facts safe to communicate publicly. A room is a shared conversation. Resident-specific private records need a separate access model.

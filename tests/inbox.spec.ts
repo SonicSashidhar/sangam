@@ -126,3 +126,28 @@ test("resident and owner see the full review loop at 360px", async ({
     await app.close();
   }
 });
+
+test("owner adds and removes a room note at 360px", async ({ page }) => {
+  await login(page, "/");
+  await page.getByRole("button", { name: /Inbox/ }).click();
+  await page.getByRole("button", { name: "Notes" }).click();
+  await page.getByLabel("Applies to").selectOption("room");
+  const text = "The clubhouse closes at 11 PM today.";
+  await page.getByLabel("Note", { exact: true }).fill(text);
+  await page.getByLabel(/Expires/).fill("2020-01-01T23:59");
+  await page.getByText("Save note").click();
+  await expect(page.getByRole("alert")).toContainText("future time");
+  await page.getByLabel(/Expires/).fill("2099-01-01T23:59");
+  await page.getByText("Save note").click();
+  await expect(page.getByText("Note saved.")).toBeVisible();
+  const card = page.locator("article").filter({ hasText: text });
+  await expect(card).toContainText("This room");
+  await expect(card).toContainText(/11:59/);
+  expect(
+    await page.locator(".reviews").evaluate((el) => el.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: "test-results/notes.png" });
+  page.once("dialog", (dialog) => dialog.accept());
+  await card.getByText("Delete").click();
+  await expect(card).toHaveCount(0);
+});

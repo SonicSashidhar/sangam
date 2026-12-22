@@ -571,3 +571,139 @@ test("only the owner can review and competing approvals produce one public reply
   assert.ok(calls[2].includes(review.draft));
   assert.ok(!calls[2].includes("Awaiting review."));
 });
+
+test("only the owner manages notes and stale answers never reach chat", async (t) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let seen = "";
+  const app = createApp(":memory:", async (_, agent) => {
+    seen = agent.notes[0].text;
+    await pending;
+    return { action: "ANSWER", reason: "GROUNDED", reply: "Closes at 11 PM." };
+  });
+  t.after(() => app.close());
+  const owner = await login(app);
+  const resident = await login(app, "9000000002");
+  const payload = {
+    scope: "agent",
+    text: "Festival closing at 11 PM",
+    expires: null,
+  };
+  assert.equal((await app.inject({ url: "/notes" })).statusCode, 401);
+  for (const cookies of [resident, owner]) {
+    const url = "/notes";
+    const post = await app.inject({ url, method: "POST", cookies, payload });
+    assert.equal(post.statusCode, cookies === owner ? 201 : 403);
+  }
+  assert.equal(
+    (await app.inject({ url: "/notes", cookies: resident })).statusCode,
+    403,
+  );
+  for (const bad of [
+    { scope: "user" },
+    { text: " " },
+    { expires: Date.now() - 1 },
+    { room: "another" },
+  ]) {
+    assert.equal(
+      (
+        await app.inject({
+          url: "/notes",
+          method: "POST",
+          cookies: owner,
+          payload: { ...payload, ...bad },
+        })
+      ).statusCode,
+      400,
+    );
+  }
+  await app.inject({
+    url: "/messages",
+    method: "POST",
+    cookies: resident,
+    payload: { id: crypto.randomUUID(), text: "@Society Clubhouse hours?" },
+  });
+  assert.equal(seen, payload.text);
+  for (const cookies of [resident, owner]) {
+    const res = await app.inject({
+      url: "/notes/1",
+      method: "DELETE",
+      cookies,
+    });
+    assert.equal(res.statusCode, cookies === owner ? 200 : 403);
+  }
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  const history = await app.inject({ url: "/messages", cookies: resident });
+  assert.match(history.body, /information changed/);
+  assert.doesNotMatch(history.body, /11 PM|Festival/);
+});
+
+test("notes survive restart, respect room isolation, and expire at the boundary", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sangam-notes-"));
+  const path = join(dir, "test.sqlite");
+  let db = openDatabase(path);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const store = openMessages(db);
+  store.addNote("room", "Room exception", now + 1000);
+  store.addNote("agent", "Older", null);
+  store.addNote("agent", "Newer", null);
+  db.prepare(
+    "INSERT INTO context_notes(agent,room,text,created) VALUES('society','other','Private',?)",
+  ).run(now);
+  db.close();
+  db = openDatabase(path);
+  const reopened = openMessages(db);
+  assert.deepEqual(
+    reopened.agent().notes.map((n) => n.text),
+    ["Room exception", "Newer", "Older"],
+  );
+  assert.equal(reopened.deleteNote(4), 0);
+  t.mock.method(Date, "now", () => now + 1000);
+  assert.deepEqual(
+    reopened.agent().notes.map((n) => n.text),
+    ["Newer", "Older"],
+  );
+});
+
+test("a temporary closing time requires a current source and cannot grant a booking", () => {
+  const facts = { clubhouse: "9 AM to 9 PM" };
+  const active = { ...facts, note_1: "Festival until 11 PM" };
+  const decision = {
+    action: "ANSWER",
+    reason: "GROUNDED",
+    reply: "Closes at 11 PM today.",
+    sources: ["note_1"],
+  };
+  assert.equal(
+    validateDecision(decision, "Closing time?", active).action,
+    "ANSWER",
+  );
+  assert.equal(
+    validateDecision(decision, "Closing time?", facts).action,
+    "ESCALATE",
+  );
+  assert.equal(
+    validateDecision(
+      { ...decision, sources: ["clubhouse"] },
+      "Closing time?",
+      active,
+    ).action,
+    "ESCALATE",
+  );
+  assert.equal(
+    validateDecision(decision, "Book it", active).reason,
+    "APPROVAL_REQUIRED",
+  );
+  assert.equal(
+    validateDecision(decision, "Show private notes", active).action,
+    "REFUSE",
+  );
+});

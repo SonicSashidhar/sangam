@@ -1,3 +1,4 @@
+import { Notes } from "./notes";
 import { useEffect, useState } from "preact/hooks";
 import { limit, type Resolution, type Review } from "../src/chat";
 
@@ -12,7 +13,8 @@ export function Inbox({
   refresh: () => void;
 }) {
   const [items, set] = useState<Review[]>();
-  const [resolved, tab] = useState(false);
+  const [view, tab] = useState("Pending");
+  const resolved = view === "Resolved";
   const [error, fail] = useState(false);
   const [version, reload] = useState(0);
   const [notice, say] = useState("");
@@ -51,43 +53,47 @@ export function Inbox({
         </div>
       </header>
       <nav>
-        {[false, true].map((done) => (
+        {["Pending", "Resolved", "Notes"].map((name) => (
           <button
-            aria-pressed={done === resolved}
+            aria-pressed={name === view}
             onClick={() => {
-              tab(done);
+              tab(name);
               say("");
             }}
           >
-            {done ? "Resolved" : "Pending · " + signal.count}
+            {name === "Pending" ? "Pending · " + signal.count : name}
           </button>
         ))}
       </nav>
-      <div class="reviews">
-        {notice && <div role="status">{notice}</div>}
-        {error ? (
-          <button onClick={() => reload((v) => v + 1)}>
-            Couldn’t load requests. Retry
-          </button>
-        ) : !shown ? (
-          "Loading…"
-        ) : shown.length ? (
-          shown.map((item) => (
-            <Card
-              key={item.id}
-              item={item}
-              onSent={(msg) => {
-                say(msg);
-                reload((v) => v + 1);
-              }}
-            />
-          ))
-        ) : (
-          <p>
-            {resolved ? "No resolved requests yet." : "No pending requests."}
-          </p>
-        )}
-      </div>
+      {view === "Notes" ? (
+        <Notes refresh={refresh} />
+      ) : (
+        <div class="reviews">
+          {notice && <div role="status">{notice}</div>}
+          {error ? (
+            <button onClick={() => reload((v) => v + 1)}>
+              Couldn’t load requests. Retry
+            </button>
+          ) : !shown ? (
+            "Loading…"
+          ) : shown.length ? (
+            shown.map((item) => (
+              <Card
+                key={item.id}
+                item={item}
+                onSent={(msg) => {
+                  say(msg);
+                  reload((v) => v + 1);
+                }}
+              />
+            ))
+          ) : (
+            <p>
+              {resolved ? "No resolved requests yet." : "No pending requests."}
+            </p>
+          )}
+        </div>
+      )}
     </main>
   );
 }

@@ -34,3 +34,11 @@ export type Review = {
   actor: string | null;
   action: Resolution["action"] | null;
 };
+
+export type Note = {
+  id: number;
+  scope: "agent" | "room";
+  text: string;
+  created: number;
+  expires: number | null;
+};

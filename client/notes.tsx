@@ -1,0 +1,150 @@
+import { useEffect, useState } from "preact/hooks";
+import type { Note } from "../src/chat";
+
+const date = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+// Manage Society Sahayak's private notes outside the shared chat stream.
+export function Notes({ refresh }: { refresh: () => void }) {
+  const [notes, set] = useState<Note[]>();
+  const [busy, wait] = useState(false);
+  const [notice, say] = useState("");
+  const [error, fail] = useState("");
+  // Keep the form intact until the server confirms the change.
+  async function request(path = "/notes", options?: RequestInit) {
+    say("");
+    wait(true);
+    fail("");
+    try {
+      const response = await fetch(path, options);
+      if (response.status === 401) {
+        refresh();
+        return;
+      }
+      if (!response.ok) throw Error();
+      set(await response.json());
+      if (options)
+        say(options.method === "POST" ? "Note saved." : "Note deleted.");
+      return true;
+    } catch {
+      fail("Couldn’t update notes. Check your connection and try again.");
+    } finally {
+      wait(false);
+    }
+  }
+  useEffect(() => {
+    void request();
+  }, []);
+  // Drop expired rows while this tab stays open.
+  useEffect(() => {
+    const next = Math.min(...(notes ?? []).map((n) => n.expires ?? Infinity));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(
+      () =>
+        set((current) =>
+          current?.filter((n) => !n.expires || n.expires > Date.now()),
+        ),
+      Math.min(next - Date.now(), 2147483647),
+    );
+    return () => clearTimeout(timer);
+  }, [notes]);
+  return (
+    <div class="reviews">
+      <form
+        class="review notes"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          say("");
+          const form = e.currentTarget;
+          const data = new FormData(form);
+          const text = String(data.get("text")).trim();
+          if (!text) return fail("Enter a note.");
+          const until = data.get("until");
+          const expires = until ? Date.parse(until + ":00+05:30") : null;
+          if (expires !== null && !(expires > Date.now()))
+            return fail("Choose a future time in IST.");
+          if (
+            await request("/notes", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ scope: data.get("scope"), text, expires }),
+            })
+          )
+            form.reset();
+        }}
+      >
+        <h2>Private notes · @Society</h2>
+        <small>
+          Only you see these notes. The agent can share facts in chat. Leave out
+          personal details.
+        </small>
+        <label>
+          Applies to
+          <select name="scope">
+            <option value="agent">All conversations</option>
+            <option value="room">This room · Gulmohar Heights</option>
+          </select>
+        </label>
+        <label>
+          Note
+          <textarea
+            name="text"
+            required
+            maxLength={500}
+            rows={3}
+            placeholder="The clubhouse stays open until 11 PM today."
+          />
+        </label>
+        <label>
+          Expires (IST, optional)
+          <input name="until" type="datetime-local" />
+        </label>
+        {notice && <div role="status">{notice}</div>}
+        {error && <p role="alert">{error}</p>}
+        <div class="reviewActions">
+          <button class="primary" disabled={busy || !notes}>
+            Save note
+          </button>
+          {error && (
+            <button type="button" disabled={busy} onClick={() => request()}>
+              Reload
+            </button>
+          )}
+        </div>
+      </form>
+      <h3>Active notes {notes && "· " + notes.length}</h3>
+      {!notes
+        ? "Loading…"
+        : notes.length === 0
+          ? "No active notes."
+          : notes.map((n) => (
+              <article class="review" key={n.id}>
+                <strong>
+                  {n.scope === "room" ? "This room" : "All conversations"}
+                </strong>
+                <p>{n.text}</p>
+                <small>
+                  {n.expires
+                    ? "Expires " + date.format(n.expires) + " IST"
+                    : "No expiry"}
+                </small>
+                <div class="reviewActions">
+                  <button
+                    class="declined"
+                    disabled={busy}
+                    onClick={() => {
+                      if (confirm("Delete this note?"))
+                        void request("/notes/" + n.id, { method: "DELETE" });
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </article>
+            ))}
+    </div>
+  );
+}

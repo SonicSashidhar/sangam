@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.7 — Private context notes
+
+- Owners can add, list and delete @Society notes from Inbox → Notes. Choose all conversations or this room and an optional expiry in IST.
+- Active notes can override regular hours. Booking and safety rules still apply. A change during generation triggers a retry notice.
+- Added six live evals covering festival hours, normal hours, tomorrow, room precedence, expiry and attempted note disclosure.
+
 ## v0.6.4 — Evaluation costs
 
 - Report input, cached input, output, total tokens and estimated USD costs per case and across the suite, split by agent and judge.

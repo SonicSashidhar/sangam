@@ -3,7 +3,13 @@ import { openDatabase } from "./database.ts";
 import { registerAuth } from "./auth.ts";
 import Fastify from "fastify";
 import type { ServerResponse } from "node:http";
-import { limit, type Message, type Send, type Resolution } from "./chat.ts";
+import {
+  limit,
+  type Message,
+  type Note,
+  type Send,
+  type Resolution,
+} from "./chat.ts";
 
 import { openMessages } from "./messages.ts";
 // Build the chat server with its database, session checks and optional agent.
@@ -63,6 +69,42 @@ export function createApp(
     for (const [stream, meta] of streams)
       if (meta.user === owner && meta.expires > Date.now()) stream.write(event);
   }
+  // Keep note content out of chat, snapshots and public event streams.
+  app.get("/notes", async (req, reply) => {
+    if (req.account!.id !== store.owner()) return reply.code(403).send();
+    return store.notes();
+  });
+  // Store a temporary fact with an optional exclusive expiry.
+  app.post<{ Body: Pick<Note, "scope" | "text" | "expires"> }>(
+    "/notes",
+    async (req, reply) => {
+      if (req.account!.id !== store.owner()) return reply.code(403).send();
+      const body = req.body;
+      if (
+        !body ||
+        !["agent", "room"].includes(body.scope) ||
+        typeof body.text !== "string" ||
+        !body.text.trim() ||
+        body.text.length > 500 ||
+        Object.keys(body).length !== 3 ||
+        (body.expires !== null &&
+          (!Number.isSafeInteger(body.expires) ||
+            body.expires <= Date.now() ||
+            body.expires > 8640000000000000))
+      )
+        return reply.code(400).send();
+      store.addNote(body.scope, body.text.trim(), body.expires);
+      return reply.code(201).send(store.notes());
+    },
+  );
+  // Return the updated list so the owner can see the remaining overrides.
+  app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
+    if (req.account!.id !== store.owner()) return reply.code(403).send();
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send();
+    if (!store.deleteNote(id)) return reply.code(404).send();
+    return store.notes();
+  });
   // List pending and resolved reviews for the signed-in owner.
   app.get("/escalations", async (req, reply) => {
     const owner = req.account!.id;
@@ -110,11 +152,26 @@ export function createApp(
     else if (ask && active.size < 4 && !active.has(m.sender)) {
       active.add(m.sender);
       try {
+        const agent = store.agent();
         result = await ask(
           [...store.context(m), { role: "user", content: question }],
-          store.agent(),
+          agent,
           m.name,
         );
+        // Discard a stale answer if notes expired or changed during the model call.
+        if (
+          !closed &&
+          store
+            .notes()
+            .map((n) => n.id)
+            .join() !== agent.notes.map((n) => n.id).join()
+        )
+          result = {
+            ...failure("CONTEXT_CHANGED"),
+            input: result.input,
+            output: result.output,
+            reply: "Society information changed. Please ask again.",
+          };
       } catch {
         result = failure("PROVIDER_ERROR");
       } finally {

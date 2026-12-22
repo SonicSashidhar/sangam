@@ -8,7 +8,14 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 15) return db;
+  if (version === 16) return db;
+  // NULL means no search, zero means a search found no matches.
+  function addSearchUsage() {
+    db.exec(`BEGIN IMMEDIATE; ALTER TABLE agent_runs ADD COLUMN search_hits INTEGER;
+      PRAGMA user_version=16; COMMIT;`);
+    return db;
+  }
+  if (version === 15) return addSearchUsage();
   // Keep live routing separate from the immutable chat and review history.
   function addTakeovers() {
     db.exec(`BEGIN IMMEDIATE;
@@ -17,7 +24,7 @@ export function openDatabase(path: string) {
       CREATE TABLE takeover_events(message INTEGER PRIMARY KEY REFERENCES messages(seq),
         kind TEXT NOT NULL CHECK(kind IN ('JOIN','SAY','BACK'))) STRICT;
       PRAGMA user_version=15; COMMIT;`);
-    return db;
+    return addSearchUsage();
   }
   if (version === 14) return addTakeovers();
   // Bind agent access to a verified recipient and the DM message that granted it.

@@ -190,3 +190,11 @@ These are individual runs. Cache hits, timing and model outputs vary. An interme
 A separate SQLite row pauses routing for one chat, agent and requester. This lets an owner assist multiple residents without freezing a group. The original review stays open while the owner talks. The same transaction records each owner action with its chat message and actor. Explicit hand-back avoids switching speakers in the middle of a delayed conversation. If an owner disappears the thread stays paused. No inactivity timer is included.
 
 Only attached turns enter the private inbox. A DM handover never grants owner membership. Revision checks protect owners working in multiple tabs and prevent approving a draft after unseen changes.
+
+## v0.13.1 — Search older chat context
+
+The bundled SQLite in the Node 22.14 development environment reported `no such module: fts5`. To keep setup unchanged, read at most 500 preceding rows by the existing room index and match up to five literal terms on the server. Rank by matching term count, prefer recent ties, then present up to five excerpts chronologically. Substrings can match unrelated words and paraphrases may be missed. Revisit indexing if this window or query load grows.
+
+The model supplies only a query. The server derives the requester, conversation, agent and cursor from the triggering message and checks current access before reading. Search stays off the phone and adds at most one extra provider call. Chat excerpts remain untrusted. Only applicable notes and FAQ entries can support a factual answer. Store the result count and total usage without logging search terms or duplicate excerpts.
+
+The 37-case live run used one search, 38 agent calls and 37 judge calls. All 37 decisions and grades passed. The recall case also passed separately against seeded SQLite history beyond the recent discussion window. These results describe individual runs.

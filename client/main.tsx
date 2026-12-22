@@ -697,7 +697,7 @@ function Chat({
         )}
         {!!agents.length && !detail && (
           <div class="groupHint">
-            Mentioned agents can read recent group messages.
+            Mentioned agents can search this group’s messages.
           </div>
         )}
         {closedDetail && (

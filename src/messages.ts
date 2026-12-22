@@ -23,7 +23,7 @@ export function openMessages(db: DatabaseSync) {
     "INSERT INTO agent_runs(agent_id,trigger_message_id,status,created_at) VALUES(?,?,'RUNNING',?)",
   );
   const finish =
-    db.prepare(`UPDATE agent_runs SET response_message_id=?,status=?,decision=?,reason=?,summary=?,suggested_reply=?,input_tokens=?,output_tokens=?,latency_ms=?
+    db.prepare(`UPDATE agent_runs SET response_message_id=?,status=?,decision=?,reason=?,summary=?,suggested_reply=?,input_tokens=?,output_tokens=?,search_hits=?,latency_ms=?
  WHERE trigger_message_id=? AND status='RUNNING'`);
   // Commit related writes together or roll them all back on error.
   function transaction<T>(work: () => T) {
@@ -83,6 +83,21 @@ export function openMessages(db: DatabaseSync) {
       AND (r.agent_id IS NULL OR r.agent_id=?)
       AND (q.sender IS NULL OR q.sender<>? OR (m.reply_to IS NOT NULL AND m.reviewed_by IS NULL))
     ORDER BY m.seq`);
+  // Limit the room scan before joining threads, excluding automatic replies and system markers.
+  const searchable = db.prepare(`
+    WITH recent AS (
+      SELECT seq,sender,reviewed_by,reply_to,text FROM messages
+      WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 500
+    )
+    SELECT m.seq,m.text,m.sender,m.reviewed_by,t.kind,q.text AS topic
+    FROM recent m
+    LEFT JOIN agent_runs r ON r.trigger_message_id=coalesce(m.reply_to,m.seq)
+    LEFT JOIN messages q ON q.seq=m.reply_to AND q.room=?
+    LEFT JOIN takeover_events t ON t.message=m.seq
+    WHERE (r.agent_id IS NULL OR r.agent_id=?)
+      AND (m.sender IS NOT NULL OR m.reviewed_by IS NOT NULL)
+      AND (t.kind IS NULL OR t.kind='SAY')
+    ORDER BY m.seq DESC`);
   const page = db.prepare(
     `SELECT ${columns} FROM messages WHERE room=? AND seq<? ORDER BY seq DESC LIMIT 30`,
   );
@@ -380,6 +395,7 @@ export function openMessages(db: DatabaseSync) {
           result.draft ?? null,
           result.input ?? null,
           result.output ?? null,
+          result.searchHits ?? null,
           Math.max(0, now - m.time),
           m.seq,
         );
@@ -389,6 +405,58 @@ export function openMessages(db: DatabaseSync) {
           ).run(now, m.seq);
         return bySeq.get(saved.seq) as Message;
       });
+    },
+    // Rank literal keyword hits inside the server-selected conversation only.
+    search(m: Message, agent: AgentId, query: string) {
+      const terms = [
+        ...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu)),
+      ].slice(0, 5);
+      if (
+        !terms.length ||
+        !db
+          .prepare(
+            `SELECT 1 FROM memberships WHERE room=? AND user=? AND
+        (EXISTS(SELECT 1 FROM room_agents WHERE room=? AND agent=?) OR
+         EXISTS(SELECT 1 FROM agent_chats WHERE room=? AND resident=? AND agent=?))`,
+          )
+          .get(m.room, m.sender, m.room, agent, m.room, m.sender, agent)
+      )
+        return [];
+      return searchable
+        .all(m.room, m.seq, m.room, agent)
+        .flatMap((row) => {
+          const text = publicSnippet(row.text),
+            topic = row.topic ? publicSnippet(row.topic) : "";
+          const haystack = (topic + " " + text).toLowerCase();
+          const score = terms.filter((term) => haystack.includes(term)).length;
+          if (!score) return [];
+          const speaker =
+            row.reviewed_by || row.kind
+              ? "Owner"
+              : row.sender === m.sender
+                ? "Current user"
+                : "Other member";
+          const prefix = topic ? "Re: " + topic.slice(0, 80) + " — " : "";
+          const index = terms
+            .map((term) => text.toLowerCase().indexOf(term))
+            .filter((i) => i >= 0);
+          const offset = index.length
+            ? Math.max(0, Math.min(...index) - 60)
+            : 0;
+          const snippet = prefix + (offset ? "…" : "") + text.slice(offset);
+          return [
+            {
+              score,
+              seq: Number(row.seq),
+              speaker,
+              text: snippet.slice(0, 240),
+            },
+          ];
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5)
+        .sort((a, b) => a.seq - b.seq)
+        .map(({ speaker, text }) => ({ speaker, text }));
     },
     // Only include discussion from a group where this agent participates.
     discussion(m: Message, agent: AgentId) {

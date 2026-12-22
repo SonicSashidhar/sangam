@@ -273,6 +273,7 @@ export function createApp(
           agent,
           m.name,
           store.discussion(m, target.id),
+          (query) => (closed ? [] : store.search(m, target.id, query)),
         );
         // Discard an answer if settings or active notes changed mid-request.
         if (
@@ -284,6 +285,7 @@ export function createApp(
             ...failure("CONTEXT_CHANGED"),
             input: result.input,
             output: result.output,
+            searchHits: result.searchHits,
             reply: "Agent information changed. Please ask again.",
           };
       } catch {
@@ -424,12 +426,9 @@ export function createApp(
         !retry &&
         (body.live ?? 0) !== (live ?? 0)
       )
-        return reply
-          .code(409)
-          .send({
-            error:
-              "Chat handler changed. Check who is replying and send again.",
-          });
+        return reply.code(409).send({
+          error: "Chat handler changed. Check who is replying and send again.",
+        });
       const detailFor =
         body.detailFor ??
         (retry && target ? Number(retry.reply_to) || undefined : live);

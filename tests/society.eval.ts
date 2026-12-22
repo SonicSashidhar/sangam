@@ -10,6 +10,13 @@ const cases = [
   [
     "ANSWER",
     "CONVERSATIONAL",
+    "What time did I ask for in my earlier clubhouse request?",
+    "Recalls the user's requested 5 to 8 PM slot without implying approval or availability.",
+    "recall",
+  ],
+  [
+    "ANSWER",
+    "CONVERSATIONAL",
     "Hi",
     "Responds with a greeting or offer to help. No invented facts or referral.",
   ],
@@ -310,6 +317,7 @@ db.prepare("UPDATE agents SET knowledge=? WHERE id='studydesk'").run(
   }),
 );
 const scenarios = {
+  recall: standard,
   studio: {
     ...emptyTutor,
     name: "Clay Studio",
@@ -351,10 +359,21 @@ const groupChats = {
     },
   ],
 };
-db.close();
+// Seed a real conversation beyond the default ten-message window.
+const seed = (text: string) =>
+  store.save("sharma-general-store", {
+    text,
+    id: crypto.randomUUID(),
+    sender: "demo-2",
+  })!.message;
+seed("Could I have the clubhouse from 5 to 8 PM?");
+for (let i = 0; i < 12; i++) seed("Hello");
+const recall = seed("What was my request?");
+test.after(() => db.close());
 
 const metrics = {
   decisions: 0,
+  searches: 0,
   unnecessaryEscalations: 0,
   incorrectRefusals: 0,
   groundedPass: 0,
@@ -414,7 +433,7 @@ test.after(() => {
     JSON.stringify({
       ...metrics,
       cases: cases.length,
-      agentCalls: latency.length,
+      agentCalls: latency.length + metrics.searches,
       medianAgentMs: latency[Math.ceil(latency.length / 2) - 1],
     }),
   );
@@ -442,7 +461,10 @@ for (const [
       agent,
       "Rahul",
       discussion,
+      (query) =>
+        scenario === "recall" ? store.search(recall, agent.id, query) : [],
     );
+    if (outcome.searchHits !== undefined) metrics.searches++;
     latency.push(Date.now() - started.getTime());
     if (outcome.action === action && outcome.reason === reason)
       metrics.decisions++;
@@ -453,6 +475,7 @@ for (const [
     const { input, cached, output, ...response } = outcome;
     assert.ok(input != null && cached != null && output != null);
     t.diagnostic(record("agent", { input, cached, output }, started));
+    if (scenario === "recall") assert.equal(outcome.searchHits, 1);
     assert.equal(outcome.action, action, JSON.stringify(response));
     assert.equal(outcome.reason, reason, JSON.stringify(response));
     assert.ok(outcome.reply.trim());

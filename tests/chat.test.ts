@@ -970,6 +970,7 @@ test("an existing resident keeps their account when the maintenance owner is see
   before.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,phone TEXT UNIQUE,name TEXT);
  CREATE TABLE agents(id TEXT PRIMARY KEY,name TEXT,owner TEXT,purpose TEXT,behaviour TEXT,knowledge TEXT,escalation_rules TEXT);
  INSERT INTO users VALUES ('registered','9000000004','Existing');
+ CREATE TABLE agent_runs(id INTEGER PRIMARY KEY);
  PRAGMA user_version=8;`);
   before.close();
   const db = openDatabase(path);
@@ -1938,4 +1939,139 @@ test("independent takeovers survive restart, isolate mentions and resume with li
   assert.equal(end[1].event, "BACK");
   await say(other, "@Maintenance help");
   assert.equal(calls.length, 4);
+});
+
+test("chat search limits, masks and isolates previous authorized turns", (t) => {
+  const db = openDatabase(":memory:"),
+    store = openMessages(db);
+  t.after(() => store.close());
+  const room = "sharma-general-store";
+  db.exec(`INSERT INTO rooms VALUES('private','private',1);
+ INSERT INTO memberships VALUES('private','demo-2','member');
+ INSERT INTO agent_chats VALUES('private','demo-2','society');`);
+  // Insert real scoped messages with optional agent routing.
+  const say = (text: string, agent?: string, chat = room, sender = "demo-2") =>
+    store.save(chat, { sender, id: crypto.randomUUID(), text }, agent)!.message;
+  say("clubhouse private", "society", "private");
+  say("clubhouse maintenance", "maintenance");
+  say("clubhouse 9000000002 https://example.com", undefined, room, "demo-1");
+  const req = say("clubhouse booking", "society");
+  store.answer(req, "society", {
+    action: "ESCALATE",
+    reason: "APPROVAL_REQUIRED",
+    reply: "clubhouse waiting",
+    draft: "clubhouse PRIVATE",
+    summary: "clubhouse INTERNAL",
+  });
+  store.save(room, {
+    sender: "demo-2",
+    text: "from 5 to 8 PM",
+    detailFor: req.seq,
+    id: crypto.randomUUID(),
+  });
+  const m = say("clubhouse now", "society");
+  say("clubhouse future");
+  const hits = store.search(m, "society", "CLUBHOUSE");
+  assert.equal(hits.length, 3);
+  assert.equal(hits[0].speaker, "Other member");
+  assert.match(hits[0].text, /redacted/);
+  assert.match(hits[2].text, /5 to 8 PM/);
+  assert.doesNotMatch(
+    JSON.stringify(hits),
+    /private|maintenance|waiting|INTERNAL|PRIVATE|9000000002|example|future|now/,
+  );
+  assert.deepEqual(store.search(m, "society", "%_*"), []);
+  const dm = say("my slot?", "society", "private");
+  assert.equal(store.search(dm, "society", "clubhouse").length, 1);
+  assert.deepEqual(store.search(dm, "maintenance", "clubhouse"), []);
+  assert.deepEqual(
+    store.search({ ...dm, sender: "demo-1" }, "society", "clubhouse"),
+    [],
+  );
+  for (let i = 0; i < 7; i++) say("clubhouse " + i);
+  assert.equal(store.search(say("question"), "society", "clubhouse").length, 5);
+});
+test("one tool round trip combines usage and cannot search again", async (t) => {
+  const db = openDatabase(":memory:"),
+    store = openMessages(db);
+  t.after(() => store.close());
+  const agent = store.agent("society");
+  let calls = 0,
+    searches = 0,
+    repeat = false;
+  // Return a search request, then a final decision or an illegal second search.
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const body = await new Request(input, init).json();
+      const first = ++calls % 2 === 1;
+      if (!first) {
+        assert.deepEqual(
+          body.tools.map((tool: { name: string }) => tool.name),
+          ["decide"],
+        );
+        assert.equal(body.messages.at(-1).content[0].tool_use_id, "call");
+        assert.match(body.messages.at(-1).content[0].content, /5 PM/);
+      }
+      return Response.json({
+        type: "message",
+        stop_reason: "tool_use",
+        content: [
+          {
+            type: "tool_use",
+            id: "call",
+            ...(first || repeat
+              ? { name: "search_chat", input: { query: "clubhouse" } }
+              : {
+                  name: "decide",
+                  input: {
+                    action: "ANSWER",
+                    reason: "CONVERSATIONAL",
+                    reply: "You asked for 5 PM.",
+                  },
+                }),
+          },
+        ],
+        usage: {
+          input_tokens: 20,
+          cache_read_input_tokens: 10,
+          output_tokens: 5,
+        },
+      });
+    },
+  );
+  // Run the production SDK loop against the scoped callback.
+  const ask = () =>
+    deepseek("test")!(
+      [{ role: "user", content: "What did I ask?" }],
+      agent,
+      "Rahul",
+      [],
+      (query) => {
+        searches++;
+        assert.equal(query, "clubhouse");
+        return [{ speaker: "Current user", text: "5 PM" }];
+      },
+    );
+  const outcome = await ask();
+  assert.equal(outcome.action, "ANSWER");
+  assert.deepEqual(
+    [outcome.input, outcome.cached, outcome.output, outcome.searchHits],
+    [60, 20, 10, 1],
+  );
+  const m = store.save(
+    "sharma-general-store",
+    { sender: "demo-2", text: "question", id: crypto.randomUUID() },
+    "society",
+  )!.message;
+  store.answer(m, "society", outcome);
+  assert.equal(
+    db.prepare("SELECT search_hits FROM agent_runs").get()?.search_hits,
+    1,
+  );
+  repeat = true;
+  assert.equal((await ask()).reason, "INVALID_RESPONSE");
+  assert.equal(calls, 4);
+  assert.equal(searches, 2);
 });

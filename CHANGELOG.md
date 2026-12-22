@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13.1 — Agent chat search
+
+- Added optional keyword search in the current conversation. A single search returns up to five masked excerpts, with speaker roles and linked request text.
+- Recorded hit counts and combined model usage per run. Added a live recall eval and tests for scope, redaction and repeated tool calls.
+
 ## v0.13.0 — Human takeover
 
 - Owners can take over several reviews independently, chat from Active and hand each one back. Chat markers and owner messages persist through restarts.

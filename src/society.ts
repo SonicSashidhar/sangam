@@ -15,6 +15,7 @@ export type Outcome = {
   summary?: string;
   draft?: string;
   input?: number;
+  cached?: number;
   output?: number;
 };
 
@@ -207,11 +208,18 @@ Call decide exactly once. ANSWER/GROUNDED only from cited FAQ keys. Combine fact
         : failure("INVALID_RESPONSE");
     return {
       ...decision,
-      input:
-        result.usage.input_tokens +
-        (result.usage.cache_read_input_tokens ?? 0) +
-        (result.usage.cache_creation_input_tokens ?? 0),
-      output: result.usage.output_tokens,
+      ...tokenCounts(result.usage),
     };
+  };
+}
+
+// Include cache hits in total input and retain their count for discounted pricing.
+export function tokenCounts(usage: Anthropic.Usage) {
+  const cached = usage.cache_read_input_tokens ?? 0;
+  return {
+    input:
+      usage.input_tokens + cached + (usage.cache_creation_input_tokens ?? 0),
+    cached,
+    output: usage.output_tokens,
   };
 }

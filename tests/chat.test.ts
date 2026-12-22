@@ -328,7 +328,11 @@ test("DeepSeek request through Anthropic SDK uses the decision tool and rejects 
         content: [
           { type: "tool_use", name: "decide", id: "test", input: choice },
         ],
-        usage: { input_tokens: 10, output_tokens: 1 },
+        usage: {
+          input_tokens: 10,
+          cache_read_input_tokens: 64,
+          output_tokens: 1,
+        },
       });
     },
   );
@@ -338,7 +342,8 @@ test("DeepSeek request through Anthropic SDK uses the decision tool and rejects 
   t.after(() => store.close());
   const result = await ask(messages, store.agent(), "Rahul");
   assert.equal(result.action, "ANSWER");
-  assert.equal(result.input, 10);
+  assert.equal(result.input, 74);
+  assert.equal(result.cached, 64);
   assert.equal(result.output, 1);
   const req = requests[0];
   assert.equal(new URL(req.url).pathname, "/anthropic/v1/messages");

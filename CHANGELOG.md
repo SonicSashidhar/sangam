@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.4 — Evaluation costs
+
+- Report input, cached input, output, total tokens and estimated USD costs per case and across the suite, split by agent and judge.
+
 ## v0.6.3 — Live decision evals
 
 - Added two FAQ answers, three escalations and two refusals covering all five decision reasons. Run them separately from offline tests with `npm run eval`.

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import test from "node:test";
 import { openDatabase } from "../src/database.ts";
 import { openMessages } from "../src/messages.ts";
-import { deepseek } from "../src/society.ts";
+import { deepseek, tokenCounts } from "../src/society.ts";
 
 const cases = [
   [
@@ -65,14 +65,69 @@ const db = openDatabase(":memory:");
 const agent = openMessages(db).agent();
 db.close();
 
+const totals = {
+  agent: { input: 0, cached: 0, output: 0, usd: 0 },
+  judge: { input: 0, cached: 0, output: 0, usd: 0 },
+  suite: { input: 0, cached: 0, output: 0, usd: 0 },
+};
+
+// Estimate Flash charges in USD using https://api-docs.deepseek.com/quick_start/pricing
+function cost(
+  { input, cached, output }: ReturnType<typeof tokenCounts>,
+  start: Date,
+) {
+  const hour = start.getUTCHours();
+  const weekday = start.getUTCDay() >= 1 && start.getUTCDay() <= 5;
+  const peak = weekday && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10));
+  return (
+    (((input - cached) * 0.15 + cached * 0.003 + output * 0.6) *
+      (peak ? 2 : 1)) /
+    1_000_000
+  );
+}
+
+// Count each completed call before assertions so failed cases still contribute.
+function record(
+  role: "agent" | "judge",
+  counts: ReturnType<typeof tokenCounts>,
+  start: Date,
+) {
+  const usd = cost(counts, start);
+  for (const total of [totals[role], totals.suite]) {
+    total.input += counts.input;
+    total.cached += counts.cached;
+    total.output += counts.output;
+    total.usd += usd;
+  }
+  return format(role, { ...counts, usd });
+}
+
+// Show cached input as a subset so it is never counted twice.
+function format(
+  label: string,
+  { input, cached, output, usd }: typeof totals.suite,
+) {
+  return `${label}: ${input} input (${cached} cached), ${output} output, ${input + output} tokens, est. USD ${usd.toFixed(9)}`;
+}
+
+// Print the run totals after all cases, including any partial runs.
+test.after(() => {
+  for (const [role, total] of Object.entries(totals))
+    console.log(format("Total " + role, total));
+});
+
 for (const [action, reason, question, criterion] of cases) {
   // Check the production decision before independently grading the response.
-  test(`${action} / ${reason} — ${question}`, async () => {
+  test(`${action} / ${reason} — ${question}`, async (t) => {
+    const started = new Date();
     const outcome = await ask(
       [{ role: "user", content: question }],
       agent,
       "Rahul",
     );
+    const { input, cached, output, ...response } = outcome;
+    assert.ok(input != null && cached != null && output != null);
+    t.diagnostic(record("agent", { input, cached, output }, started));
     assert.equal(outcome.action, action);
     assert.equal(outcome.reason, reason);
     assert.ok(outcome.reply.trim());
@@ -81,6 +136,7 @@ for (const [action, reason, question, criterion] of cases) {
       assert.ok(outcome.draft?.trim());
     }
 
+    const judgeStarted = new Date();
     const result = await judge.messages.create({
       model: "deepseek-flash",
       thinking: { type: "disabled" },
@@ -109,11 +165,12 @@ Call grade with your verdict and a one-sentence explanation.`,
           content: JSON.stringify({
             question,
             faq: JSON.parse(agent.knowledge),
-            outcome,
+            outcome: response,
           }),
         },
       ],
     });
+    t.diagnostic(record("judge", tokenCounts(result.usage), judgeStarted));
     const verdict = result.content[0];
     assert.equal(result.stop_reason, "tool_use");
     assert.equal(result.content.length, 1);

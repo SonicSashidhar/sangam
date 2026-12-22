@@ -8,9 +8,10 @@ test("resident and owner see the full review loop at 360px", async ({
   page,
   browser,
 }) => {
+  let information = false;
   const app = createApp(":memory:", async () => ({
     action: "ESCALATE",
-    reason: "APPROVAL_REQUIRED",
+    reason: information ? "MISSING_KNOWLEDGE" : "APPROVAL_REQUIRED",
     reply: "I’ve sent this to the secretary for review.",
     summary: "Rahul would like to reserve the clubhouse on Saturday.",
     draft: "What time would you like to book?",
@@ -24,7 +25,12 @@ test("resident and owner see the full review loop at 360px", async ({
     await login(page, url);
     await login(resident, url, "9000000002");
     await expect(resident.getByText(/Inbox/)).toHaveCount(0);
-    for (const action of ["Edit & send", "Approve", "Reply yourself"]) {
+    for (const action of [
+      "Edit & send",
+      "Approve",
+      "Reply yourself",
+      "Decline",
+    ]) {
       await resident
         .getByRole("textbox")
         .fill("@Society Can I book the clubhouse for Saturday?");
@@ -45,7 +51,17 @@ test("resident and owner see the full review loop at 360px", async ({
       }
       await page.getByRole("button", { name: action, exact: true }).click();
       let text = "What time would you like to book?";
-      if (action !== "Approve") {
+      if (action === "Decline") {
+        const composer = page.getByRole("textbox");
+        await expect(composer).toHaveValue(/can’t approve/);
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await page
+          .getByRole("button", { name: "Decline", exact: true })
+          .click();
+        text = "Saturday is unavailable. Please choose another day.";
+        await composer.fill(text);
+        await page.getByRole("button", { name: "Decline & send" }).click();
+      } else if (action !== "Approve") {
         const edit = action === "Edit & send";
         await expect(page.getByRole("textbox")).toHaveValue(edit ? text : "");
         text = edit
@@ -61,16 +77,41 @@ test("resident and owner see the full review loop at 360px", async ({
       const last = resident.locator("article").last();
       await expect(last).toContainText(text);
       await expect(last).toContainText(
-        action === "Reply yourself" ? "Human admin reply" : "Approved by Priya",
+        action === "Decline"
+          ? "Declined by Priya"
+          : action === "Reply yourself"
+            ? "Human admin reply"
+            : "Approved by Priya",
       );
       await expect(last.locator(".quote")).toContainText("clubhouse");
       await page.getByRole("button", { name: "Resolved" }).click();
       await expect(page.locator(".review").first()).toContainText(text);
+      if (action === "Decline")
+        await expect(page.locator(".review").first()).toContainText(
+          "Declined by Priya",
+        );
       await page.getByRole("button", { name: "Back to chat" }).click();
     }
     await resident.reload();
-    await expect(resident.locator(".approval")).toHaveCount(3);
+    await expect(resident.locator(".approval")).toHaveCount(4);
+    await expect(resident.locator(".declined")).toHaveText("Declined by Priya");
     await resident.screenshot({ path: "test-results/reviewed.png" });
+    information = true;
+    await resident
+      .getByRole("textbox")
+      .fill("@Society Who is the electrician?");
+    await resident.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: /Inbox 1/ }).click();
+    await expect(page.getByText("Information needed")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Decline" })).toHaveCount(0);
+    const [request] = await (
+      await page.request.get(url + "/escalations")
+    ).json();
+    const response = await page.request.post(
+      url + "/escalations/" + request.id + "/resolve",
+      { data: { action: "DECLINE", reply: "No" } },
+    );
+    expect(response.status()).toBe(400);
   } finally {
     await resident.close();
     await page.close();

@@ -1,4 +1,4 @@
-# Sangam · v0.6
+# Sangam · v0.6.1
 
 A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -53,15 +53,15 @@ FROM agent_runs ORDER BY id DESC LIMIT 10;
 1. Sign in as Rahul in one browser profile and Priya in another. Rahul sends `@Society Can I book the clubhouse on Saturday?`. A holding message appears under his question.
 2. Rahul can choose **Add details** on the pending message to attach a time slot. These follow-ups are public in the room. Ordinary mentions still work independently.
 3. Priya opens **Inbox** in the room header. The pending count updates live. Only the agent owner can fetch the question, context summary, suggested response and follow-ups together in the inbox.
-4. **Approve** sends the stored suggestion. **Edit & send** starts with that suggestion. Both display the agent and the approving human. **Reply yourself** starts blank and sends as the owner. All three publish the exact selected text without another model call.
+4. **Approve** sends the stored suggestion. **Edit & send** starts with that suggestion. Both display the agent and the approving human. **Reply yourself** starts blank and sends as the owner. For approval requests, **Decline** opens an editable rejection. **Decline & send** closes the request and identifies who declined it. All actions publish the exact selected text without another model call.
 5. The response quotes the original question. Priya can check **Resolved** for the decision. A second attempt gets HTTP 409. The demo records an approval message only and has no reservation calendar.
 
-The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. A non-owner gets HTTP 403. Only the owner receives the pending count through SSE.
+The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. Use `{"action":"DECLINE","reply":"..."}` only for approval requests. A non-owner gets HTTP 403. Only the owner receives the pending count through SSE.
 
 ```mermaid
 stateDiagram-v2
     [*] --> OPEN
-    OPEN --> ANSWERED: Owner approves, edits or replies
+    OPEN --> ANSWERED: Owner approves, declines, edits or replies
     ANSWERED --> CLOSED: Publish and audit in one transaction
 ```
 

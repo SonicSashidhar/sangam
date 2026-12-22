@@ -31,6 +31,7 @@ export function openMessages(db: DatabaseSync) {
   }
   const columns = `seq,coalesce(sender,agent) AS sender,agent,reply_to AS replyTo,id,text,time,
  (SELECT name FROM users WHERE users.id=messages.reviewed_by) AS reviewer,
+ EXISTS(SELECT 1 FROM escalations e JOIN audit_events v ON v.escalation_id=e.id WHERE e.resolution_id=messages.seq AND v.action='DECLINE') AS declined,
  (SELECT substr(q.text,1,140) FROM messages q WHERE q.seq=messages.reply_to) AS quote,
  (SELECT q.sender FROM agent_runs r JOIN escalations e ON e.run_id=r.id JOIN messages q ON q.seq=r.trigger_message_id WHERE r.response_message_id=messages.seq AND e.status='OPEN') AS waiting,
  coalesce((SELECT name FROM users WHERE users.id=messages.sender),(SELECT name FROM agents WHERE agents.id=messages.agent)) AS name`;
@@ -100,12 +101,14 @@ export function openMessages(db: DatabaseSync) {
       return transaction(() => {
         const row = db
           .prepare(
-            `SELECT e.run_id,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
+            `SELECT e.run_id,r.reason,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
           FROM escalations e JOIN agent_runs r ON e.run_id=r.id JOIN agents a ON a.id=r.agent_id
           JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=?`,
           )
           .get(id, owner);
         if (!row) return 404;
+        if (body.action === "DECLINE" && row.reason !== "APPROVAL_REQUIRED")
+          return 400;
         const text =
           body.action === "APPROVE"
             ? String(row.suggested_reply ?? "")

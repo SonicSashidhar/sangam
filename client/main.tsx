@@ -368,10 +368,12 @@ function Chat({
                   </div>
                 )}
                 {m.reviewer && (
-                  <div class="approval">
-                    {m.agent
-                      ? "✓ Approved by " + m.reviewer
-                      : "✓ Human admin reply"}
+                  <div class={m.declined ? "approval declined" : "approval"}>
+                    {m.declined
+                      ? "Declined by " + m.reviewer
+                      : m.agent
+                        ? "✓ Approved by " + m.reviewer
+                        : "✓ Human admin reply"}
                   </div>
                 )}
                 <time>{format.format(m.time)}</time>

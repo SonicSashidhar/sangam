@@ -100,7 +100,7 @@ function Card({
   item: Review;
   onSent: (msg: string) => void;
 }) {
-  const [mode, choose] = useState<"EDIT" | "REPLY">();
+  const [mode, choose] = useState<"EDIT" | "REPLY" | "DECLINE">();
   const [text, type] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
@@ -150,11 +150,13 @@ function Card({
       {r.status === "CLOSED" ? (
         <>
           <b>
-            {r.action === "REPLY"
-              ? "Written"
-              : r.action === "EDIT"
-                ? "Edited and approved"
-                : "Approved"}{" "}
+            {r.action === "DECLINE"
+              ? "Declined"
+              : r.action === "REPLY"
+                ? "Written"
+                : r.action === "EDIT"
+                  ? "Edited and approved"
+                  : "Approved"}{" "}
             by {r.actor}
           </b>
           <div class="draft">{r.sent}</div>
@@ -164,9 +166,11 @@ function Card({
           {mode ? (
             <>
               <label>
-                {mode === "EDIT"
-                  ? "Send as " + r.agent + " with your approval"
-                  : "Reply as yourself"}
+                {mode === "DECLINE"
+                  ? "Decline request as " + r.agent
+                  : mode === "EDIT"
+                    ? "Send as " + r.agent + " with your approval"
+                    : "Reply as yourself"}
                 <textarea
                   maxLength={limit}
                   rows={4}
@@ -178,11 +182,15 @@ function Card({
               </label>
               <div class="reviewActions">
                 <button
-                  class="primary"
+                  class={mode === "DECLINE" ? "declined" : "primary"}
                   disabled={busy || !text.trim()}
                   onClick={() => send({ action: mode, reply: text })}
                 >
-                  {mode === "EDIT" ? "Approve & send" : "Send reply"}
+                  {mode === "DECLINE"
+                    ? "Decline & send"
+                    : mode === "EDIT"
+                      ? "Approve & send"
+                      : "Send reply"}
                 </button>
                 <button
                   disabled={busy}
@@ -207,6 +215,20 @@ function Card({
                 >
                   Approve
                 </button>
+                {r.reason === "APPROVAL_REQUIRED" && (
+                  <button
+                    class="declined"
+                    disabled={busy}
+                    onClick={() => {
+                      choose("DECLINE");
+                      type(
+                        "Sorry, we can’t approve this request at the moment.",
+                      );
+                    }}
+                  >
+                    Decline
+                  </button>
+                )}
                 <button
                   disabled={busy}
                   onClick={() => {

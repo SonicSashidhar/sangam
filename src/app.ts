@@ -82,7 +82,7 @@ export function createApp(
         !body ||
         (body.action === "APPROVE"
           ? Object.keys(body).length !== 1
-          : !["EDIT", "REPLY"].includes(body.action) ||
+          : !["EDIT", "REPLY", "DECLINE"].includes(body.action) ||
             typeof body.reply !== "string" ||
             !body.reply.trim() ||
             body.reply.length > limit ||

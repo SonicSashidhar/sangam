@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.1 — Decline an approval request
+
+- Owners can edit the prefilled decline message or cancel before sending. Sending closes the request and records DECLINE in the audit history. The chat and resolved inbox identify who declined it.
+- The UI and API exclude missing-information requests from this action.
+
 ## v0.6 — Human review
 
 - Added an owner-only inbox, live pending count, resident follow-ups and resolved history. Owners can approve the draft, edit it or reply under their own name.

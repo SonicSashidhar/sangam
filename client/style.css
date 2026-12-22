@@ -533,3 +533,13 @@ em {
     padding: 0 8px;
   }
 }
+
+.reviewActions .declined,
+.approval.declined {
+  color: #963521;
+  border-color: #cf977e;
+}
+.reviewActions:has(> :nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

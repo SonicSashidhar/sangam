@@ -5,6 +5,7 @@ export type Message = Send & {
   name: string;
   agent: string | null;
   replyTo: number | null;
+  declined: number;
   reviewer: string | null;
   waiting: string | null;
   quote: string | null;
@@ -16,7 +17,8 @@ export const limit = 1000;
 export const key = (m: Message) => m.sender + ":" + m.id;
 
 export type Resolution =
-  { action: "APPROVE" } | { action: "EDIT" | "REPLY"; reply: string };
+  | { action: "APPROVE" }
+  | { action: "EDIT" | "REPLY" | "DECLINE"; reply: string };
 export type Review = {
   id: number;
   status: "OPEN" | "CLOSED";

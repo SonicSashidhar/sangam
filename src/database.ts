@@ -8,7 +8,27 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 6) return db;
+  if (version === 7) return db;
+  const auditTable = `CREATE TABLE audit_events(
+ id INTEGER PRIMARY KEY, escalation_id INTEGER UNIQUE NOT NULL REFERENCES escalations(id),
+ actor TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL CHECK(action IN ('APPROVE','EDIT','REPLY','DECLINE')),
+ original_draft TEXT, sent_text TEXT NOT NULL, created_at INTEGER NOT NULL
+ ) STRICT;`;
+  if (version === 6) {
+    try {
+      db.exec(`BEGIN IMMEDIATE;
+ ALTER TABLE audit_events RENAME TO old_events;
+ ${auditTable}
+ INSERT INTO audit_events SELECT * FROM old_events;
+ DROP TABLE old_events;
+ PRAGMA user_version=7;
+ COMMIT;`);
+      return db;
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
   if (version !== 0 && version !== 3 && version !== 4 && version !== 5) {
     db.close();
     throw Error("Unsupported database version");
@@ -108,14 +128,10 @@ export function openDatabase(path: string) {
  ) STRICT;
  INSERT INTO escalations(run_id,created_at)
  SELECT id,created_at FROM agent_runs WHERE status='WAITING_FOR_ADMIN';
- CREATE TABLE audit_events(
- id INTEGER PRIMARY KEY, escalation_id INTEGER UNIQUE NOT NULL REFERENCES escalations(id),
- actor TEXT NOT NULL REFERENCES users(id), action TEXT NOT NULL CHECK(action IN ('APPROVE','EDIT','REPLY')),
- original_draft TEXT, sent_text TEXT NOT NULL, created_at INTEGER NOT NULL
- ) STRICT;`);
+ ${auditTable}`);
     if (db.prepare("PRAGMA foreign_key_check").get())
       throw Error("Invalid reference in review migration");
-    db.exec("PRAGMA user_version=6; COMMIT; PRAGMA foreign_keys=ON;");
+    db.exec("PRAGMA user_version=7; COMMIT; PRAGMA foreign_keys=ON;");
     return db;
   } catch (error) {
     db.close();

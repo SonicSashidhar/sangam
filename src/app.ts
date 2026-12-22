@@ -221,19 +221,6 @@ export function createApp(
               ? `What would you like to ask ${target.name}?`
               : "Ask me about the gym, clubhouse or visitor parking.",
       };
-    // Only greet locally when there is no question or request to evaluate.
-    else if (
-      /^[\s,.!?:;]*(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))(?:\s+there)?[\s,.!?:;]*$/i.test(
-        question,
-      )
-    )
-      result = {
-        action: "ANSWER",
-        reason: "GREETING",
-        reply: "Hi! How can I help?",
-        input: 0,
-        output: 0,
-      };
     else if (ask && active.size < 4 && !active.has(slot)) {
       active.add(slot);
       try {

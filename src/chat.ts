@@ -1,5 +1,10 @@
 export type User = { id: string; name: string; phone: string };
-export type Send = { id: string; text: string; detailFor?: number };
+export type Send = {
+  id: string;
+  text: string;
+  detailFor?: number;
+  shareAgent?: string | null;
+};
 export type Message = Send & {
   room: string;
   sender: string;

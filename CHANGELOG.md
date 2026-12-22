@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.3 — Direct agent sharing
+
+- Chat with your own agent before publishing it to a group.
+- Share an agent by registered mobile number. Recipients can start a private thread from the DM card or New DM.
+- Added tests for owner-only sharing, duplicate delivery, independent histories and private review replies at 360px.
+
 ## v0.11.1 — Configure agents
 
 - Owners can edit name, purpose, behaviour and review rules, and add, change or remove FAQ pairs.

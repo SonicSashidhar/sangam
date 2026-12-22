@@ -16,13 +16,15 @@ export function registerRooms(
   function role(room: string, user: string) {
     return roleQuery.get(room, user)?.role as Room["role"] | undefined;
   }
-  // Eligibility comes from current group participation, never the DM itself.
+  // Check current access on every open and send, independently of chat history.
   function available(user: string, agent: string) {
     return db
       .prepare(
-        "SELECT a.name FROM memberships m JOIN room_agents ra ON ra.room=m.room JOIN agents a ON a.id=ra.agent WHERE m.user=? AND ra.agent=? LIMIT 1",
+        `SELECT a.name FROM agents a WHERE a.id=? AND (
+          a.owner=? OR EXISTS(SELECT 1 FROM agent_shares WHERE recipient=? AND agent=a.id)
+          OR EXISTS(SELECT 1 FROM memberships m JOIN room_agents ra ON ra.room=m.room WHERE m.user=? AND ra.agent=a.id))`,
       )
-      .get(user, agent);
+      .get(agent, user, user, user);
   }
   // Resolve private routes from the stored pair instead of trusting mentions.
   function agentChat(room: string) {
@@ -47,7 +49,9 @@ export function registerRooms(
     if (!target)
       return reply
         .code(403)
-        .send({ error: "Join a group with this agent first." });
+        .send({
+          error: "Ask the owner to share this agent or join a group with it.",
+        });
     const existing = db
       .prepare(
         "SELECT room AS id FROM agent_chats WHERE resident=? AND agent=?",
@@ -406,5 +410,5 @@ export function registerRooms(
       )
       .get(token, sender, recipient.phone);
   }
-  return { role, hasAgent, canShare, agentChat, available };
+  return { role, hasAgent, canShare, agentChat, available, peer };
 }

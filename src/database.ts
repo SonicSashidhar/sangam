@@ -8,7 +8,17 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 13) return db;
+  if (version === 14) return db;
+  // Bind agent access to a verified recipient and the DM message that granted it.
+  function addShares() {
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE agent_shares(message INTEGER PRIMARY KEY REFERENCES messages(seq),
+        agent TEXT NOT NULL REFERENCES agents(id),recipient TEXT NOT NULL REFERENCES users(id)) STRICT;
+      CREATE INDEX shared_with ON agent_shares(recipient,agent);
+      PRAGMA user_version=14; COMMIT;`);
+    return db;
+  }
+  if (version === 13) return addShares();
   // Preserve existing references and reserve the two original handles.
   function addHandles() {
     db.exec(`BEGIN IMMEDIATE;
@@ -16,7 +26,7 @@ export function openDatabase(path: string) {
       UPDATE agents SET handle='@'||upper(substr(id,1,1))||substr(id,2);
       CREATE UNIQUE INDEX agent_handle ON agents(handle COLLATE NOCASE);
       PRAGMA user_version=13; COMMIT;`);
-    return db;
+    return addShares();
   }
   if (version === 12) return addHandles();
   // A private conversation has a single human member and a fixed agent.

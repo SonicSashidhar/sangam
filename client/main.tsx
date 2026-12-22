@@ -1,3 +1,4 @@
+import { AgentChatButton } from "./agents";
 import { RoomList, RoomSettings } from "./rooms";
 import { DirectInvite, MessageText, JoinInvite } from "./invites";
 import { Inbox } from "./inbox";
@@ -394,7 +395,7 @@ function Chat({
         reportInvite(
           m.text.includes("#/join/")
             ? "Invites are for human DMs only."
-            : "Join a group with this agent to send new messages.",
+            : "Ask the owner to share this agent or join a group with it.",
         );
         return;
       }
@@ -608,6 +609,11 @@ function Chat({
                   </div>
                 )}
                 <MessageText text={m.text} />
+                {room.direct && m.shareAgent && (
+                  <div class="sharedAgent">
+                    <AgentChatButton id={m.shareAgent} open={open} />
+                  </div>
+                )}
                 {m.waiting && (
                   <div class="waiting">
                     Awaiting review{" "}

@@ -30,7 +30,16 @@ export function registerAgents(
   db: DatabaseSync,
   changed: (room: string) => void,
 ) {
-  app.get("/agents", async (req) => owned(db, req.account!.id));
+  // Let recipients reopen shared agents even when the original card has scrolled away.
+  app.get<{ Querystring: { shared?: string } }>("/agents", async (req) =>
+    req.query.shared === "1"
+      ? db
+          .prepare(
+            "SELECT id,name,handle FROM agents WHERE id IN (SELECT agent FROM agent_shares WHERE recipient=?) ORDER BY name",
+          )
+          .all(req.account!.id)
+      : owned(db, req.account!.id),
+  );
   app.post<{ Body: Record<string, unknown> }>("/agents", async (req, reply) => {
     const b = req.body ?? {};
     const handle = "@" + field(b.handle, 25).replace(/^@/, "");
@@ -112,12 +121,10 @@ export function registerAgents(
         !Array.isArray(b.faqs) ||
         b.faqs.length > 12
       )
-        return reply
-          .code(400)
-          .send({
-            error:
-              "Check the configuration. The handle is permanent and up to 12 FAQs are allowed.",
-          });
+        return reply.code(400).send({
+          error:
+            "Check the configuration. The handle is permanent and up to 12 FAQs are allowed.",
+        });
       const entries = new Map<string, string>(),
         seen = new Set<string>();
       for (const faq of b.faqs) {
@@ -131,12 +138,10 @@ export function registerAgents(
           /^note_\d+$/.test(key) ||
           key === "__proto__"
         )
-          return reply
-            .code(400)
-            .send({
-              error:
-                "Give each FAQ a unique question and a complete answer. Note IDs are reserved.",
-            });
+          return reply.code(400).send({
+            error:
+              "Give each FAQ a unique question and a complete answer. Note IDs are reserved.",
+          });
         seen.add(key);
         entries.set(question, answer);
       }

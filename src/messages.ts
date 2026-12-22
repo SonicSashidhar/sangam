@@ -37,7 +37,7 @@ export function openMessages(db: DatabaseSync) {
       throw error;
     }
   }
-  const columns = `seq,room,coalesce(sender,agent) AS sender,agent,reply_to AS replyTo,id,text,time,
+  const columns = `seq,room,coalesce(sender,agent) AS sender,agent,(SELECT agent FROM agent_shares WHERE message=messages.seq) AS shareAgent,reply_to AS replyTo,id,text,time,
  (SELECT name FROM users WHERE users.id=messages.reviewed_by) AS reviewer,
  EXISTS(SELECT 1 FROM escalations e JOIN audit_events v ON v.escalation_id=e.id WHERE e.resolution_id=messages.seq AND v.action='DECLINE') AS declined,
  (SELECT substr(q.text,1,140) FROM messages q WHERE q.seq=messages.reply_to) AS quote,
@@ -224,8 +224,9 @@ export function openMessages(db: DatabaseSync) {
     // Save a new human message and start its agent run in the same transaction.
     save(
       room: string,
-      { sender, id, text, detailFor }: Send & { sender: string },
+      { sender, id, text, detailFor, shareAgent }: Send & { sender: string },
       target?: AgentId,
+      recipient?: string,
     ) {
       return transaction(() => {
         if (detailFor && !openRequest.get(detailFor, sender, room)) {
@@ -241,6 +242,11 @@ export function openMessages(db: DatabaseSync) {
           Date.now(),
           detailFor ?? null,
         );
+        // Save the card and access grant atomically, including on delivery retries.
+        if (result.changes && shareAgent && recipient)
+          db.prepare(
+            "INSERT INTO agent_shares(message,agent,recipient) VALUES(?,?,?)",
+          ).run(result.lastInsertRowid, shareAgent, recipient);
         const message = lookup.get(room, sender, id) as Message;
         const created = result.changes === 1;
         if (created && target) start.run(target, message.seq, message.time);

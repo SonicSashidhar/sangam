@@ -1,4 +1,4 @@
-import { MyAgents } from "./agents";
+import { MyAgents, AgentChatButton } from "./agents";
 import { useState, useEffect } from "preact/hooks";
 import { ExternalInvite, submit } from "./invites";
 import {
@@ -8,7 +8,7 @@ import {
   type User,
 } from "../src/chat";
 
-// Start a private conversation with an agent available in a shared group.
+// Start a private conversation with an agent available to the signed-in user.
 export function AgentButtons({
   agents,
   open,
@@ -16,8 +16,6 @@ export function AgentButtons({
   agents: AgentSummary[];
   open: (id: string) => void;
 }) {
-  const [error, fail] = useState("");
-  const [busy, wait] = useState(false);
   if (!agents.length) return null;
   return (
     <div class="review">
@@ -27,26 +25,14 @@ export function AgentButtons({
         {agents
           .filter((a, i) => agents.findIndex((b) => b.id === a.id) === i)
           .map((a) => (
-            <button
+            <AgentChatButton
               key={a.id}
-              disabled={busy}
-              onClick={async () => {
-                wait(true);
-                fail("");
-                try {
-                  open((await submit("/direct/agent", { agent: a.id })).id);
-                } catch (e) {
-                  fail((e as Error).message);
-                } finally {
-                  wait(false);
-                }
-              }}
-            >
-              Chat with {a.handle}
-            </button>
+              id={a.id}
+              open={open}
+              label={"Chat with " + a.handle}
+            />
           ))}
       </div>
-      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
@@ -69,9 +55,25 @@ export function RoomList({
   const dm = creating === "dm";
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
+  const [shared, list] = useState<AgentSummary[]>([]);
+  useEffect(() => {
+    if (!dm) return;
+    const controller = new AbortController();
+    fetch("/agents?shared=1", { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        const rows = await res.json();
+        if (!controller.signal.aborted) list(rows);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail("Couldn’t load shared agents.");
+      });
+    return () => controller.abort();
+  }, [dm, rooms]);
   if (manage)
     return (
       <MyAgents
+        open={open}
         back={() => {
           show(false);
           refresh();
@@ -112,7 +114,7 @@ export function RoomList({
         {!creating && <button onClick={() => show(true)}>My agents</button>}
         {dm && (
           <AgentButtons
-            agents={rooms.flatMap((r) => r.directory)}
+            agents={[...shared, ...rooms.flatMap((r) => r.directory)]}
             open={open}
           />
         )}

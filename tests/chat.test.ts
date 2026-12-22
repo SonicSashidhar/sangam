@@ -1542,3 +1542,108 @@ test("owner settings apply on the next question and preserve pending drafts", as
   );
   assert.doesNotMatch(JSON.stringify(rooms), /Open from 8 AM/);
 });
+
+test("private agents allow owner tests and recipient-only DM shares without group membership", async (t) => {
+  const inputs: string[][] = [];
+  const app = createApp(
+    ":memory:",
+    async (messages, _agent, _name, discussion = []) => {
+      inputs.push([
+        ...messages.map((m) => String(m.content)),
+        ...discussion.map((m) => m.text),
+      ]);
+      return {
+        action: "ESCALATE",
+        reason: "MISSING_KNOWLEDGE",
+        reply: "Checking.",
+        summary: "Review",
+        draft: "Owner response.",
+      };
+    },
+  );
+  t.after(() => app.close());
+  const owner = await login(app, "9000000002"),
+    recipient = await login(app),
+    other = await login(app, "9000000004");
+  // Use the authenticated account for each write and keep roles separate.
+  const post = (cookies: typeof owner, url: string, payload: object) =>
+    app.inject({ method: "POST", url, cookies, payload });
+  const agent = (
+    await post(owner, "/agents", {
+      name: "Study Desk",
+      handle: "StudyDesk",
+      purpose: "Class times",
+    })
+  ).json();
+  // Open a private thread using only the selected agent ID.
+  const dm = (cookies: typeof owner) =>
+    post(cookies, "/direct/agent", { agent: agent.id });
+  const testRoom = (await dm(owner)).json().id;
+  assert.ok(testRoom);
+  await post(owner, "/messages?room=" + testRoom, {
+    id: crypto.randomUUID(),
+    text: "Private owner question",
+  });
+  assert.equal((await dm(recipient)).statusCode, 403);
+  const { id } = (await post(owner, "/direct", { phone: "9000000001" })).json();
+  const path = "/messages?room=" + id;
+  const card = {
+    id: crypto.randomUUID(),
+    text: "Shared @StudyDesk",
+    shareAgent: agent.id,
+  };
+  assert.equal((await post(owner, "/messages", card)).statusCode, 403);
+  assert.equal((await post(recipient, path, card)).statusCode, 403);
+  assert.equal(
+    (await post(owner, path, { id: crypto.randomUUID(), text: card.text }))
+      .statusCode,
+    201,
+  );
+  assert.equal((await dm(recipient)).statusCode, 403);
+  assert.equal((await post(owner, path, card)).statusCode, 201);
+  assert.equal((await post(owner, path, card)).statusCode, 200);
+  assert.equal(
+    (await post(owner, path, { id: card.id, text: card.text })).statusCode,
+    409,
+  );
+  assert.equal((await dm(other)).statusCode, 403);
+  assert.deepEqual(
+    (await app.inject({ url: "/agents?shared=1", cookies: recipient })).json(),
+    [agent],
+  );
+  const chat = (await dm(recipient)).json().id;
+  assert.ok(chat && chat !== testRoom);
+  assert.equal((await dm(recipient)).json().id, chat);
+  assert.equal(
+    (await app.inject({ url: "/messages?room=" + chat, cookies: owner }))
+      .statusCode,
+    403,
+  );
+  await post(recipient, "/messages?room=" + chat, {
+    id: crypto.randomUUID(),
+    text: "Class time?",
+  });
+  assert.deepEqual(inputs, [["Private owner question"], ["Class time?"]]);
+  const inbox = (
+    await app.inject({ url: "/escalations", cookies: owner })
+  ).json();
+  assert.equal(inbox.length, 2);
+  assert.equal(
+    (
+      await post(owner, "/escalations/" + inbox[0].id + "/resolve", {
+        action: "APPROVE",
+      })
+    ).statusCode,
+    200,
+  );
+  assert.match(
+    (await app.inject({ url: "/messages?room=" + chat, cookies: recipient }))
+      .body,
+    /Owner response/,
+  );
+  assert.doesNotMatch(
+    (await app.inject({ url: "/messages?room=" + testRoom, cookies: owner }))
+      .body,
+    /Owner response/,
+  );
+});

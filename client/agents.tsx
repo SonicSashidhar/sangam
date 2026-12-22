@@ -2,9 +2,113 @@ import { useState, useEffect } from "preact/hooks";
 import type { AgentSummary } from "../src/chat";
 import { submit } from "./invites";
 
-// Keep unpublished agents in a private list until the owner adds them from Room info.
-export function MyAgents({ back }: { back: () => void }) {
+// Open one private thread per person and agent from a card, the directory or My agents.
+export function AgentChatButton({
+  id,
+  open,
+  label = "Chat with agent",
+}: {
+  id: string;
+  open: (id: string) => void;
+  label?: string;
+}) {
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  return (
+    <>
+      <button
+        disabled={busy}
+        onClick={async () => {
+          wait(true);
+          fail("");
+          try {
+            open((await submit("/direct/agent", { agent: id })).id);
+          } catch (e) {
+            fail((e as Error).message);
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        {label}
+      </button>
+      {error && <small role="alert">{error}</small>}
+    </>
+  );
+}
+
+// Reuse the human DM and the same message ID if a share acknowledgement is lost.
+function ShareAgent({
+  agent,
+  open,
+  cancel,
+}: {
+  agent: AgentSummary;
+  open: (id: string) => void;
+  cancel: () => void;
+}) {
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState("");
+  const [id] = useState(() => crypto.randomUUID());
+  return (
+    <form
+      class="notes"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const phone = String(new FormData(e.currentTarget).get("phone"));
+        wait(true);
+        fail("");
+        try {
+          const direct = await submit("/direct", { phone });
+          await submit("/messages?room=" + direct.id, {
+            id,
+            text: "Shared " + agent.handle,
+            shareAgent: agent.id,
+          });
+          open(direct.id);
+        } catch (e) {
+          fail((e as Error).message);
+        } finally {
+          wait(false);
+        }
+      }}
+    >
+      <label>
+        Recipient mobile number
+        <input
+          name="phone"
+          type="tel"
+          required
+          pattern="[6-9][0-9]{9}"
+          maxLength={10}
+          disabled={busy}
+        />
+      </label>
+      <small>
+        Send {agent.handle} in a DM. This gives the recipient ongoing access to
+        chat with the agent privately. You can’t revoke this share yet.
+      </small>
+      {error && <p role="alert">{error}</p>}
+      <div class="reviewActions">
+        <button disabled={busy}>Send agent</button>
+        <button type="button" disabled={busy} onClick={cancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// Give owners private access before publishing to a group or sharing with someone.
+export function MyAgents({
+  back,
+  open,
+}: {
+  back: () => void;
+  open: (id: string) => void;
+}) {
   const [items, set] = useState<AgentSummary[]>([]);
+  const [sharing, share] = useState<string>();
   const [editing, edit] = useState<AgentSummary>();
   const [creating, create] = useState(false);
   const [busy, wait] = useState(false);
@@ -109,19 +213,34 @@ export function MyAgents({ back }: { back: () => void }) {
         )}
         {error && <div role="alert">{error}</div>}
         <small>
-          Agents start private. Open Room info in a group you own to add one.
+          Agents start private. Chat, share with one person or add an agent to a
+          group you own from Room info.
         </small>
         {items.map((a) => (
           <div class="review" key={a.id}>
             <strong>{a.name}</strong>
             <small>{a.handle}</small>
-            <button
-              disabled={creating}
-              aria-label={"Configure " + a.handle}
-              onClick={() => edit(a)}
-            >
-              Configure
-            </button>
+            {sharing === a.id ? (
+              <ShareAgent
+                agent={a}
+                open={open}
+                cancel={() => share(undefined)}
+              />
+            ) : (
+              <div class="reviewActions">
+                <AgentChatButton id={a.id} label="Chat" open={open} />
+                <button disabled={creating} onClick={() => share(a.id)}>
+                  Share
+                </button>
+                <button
+                  disabled={creating}
+                  aria-label={"Configure " + a.handle}
+                  onClick={() => edit(a)}
+                >
+                  Configure
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>

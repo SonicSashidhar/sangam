@@ -149,3 +149,9 @@ A case-insensitive SQLite unique index reserves each handle. The lowercase handl
 The owner editor loads one agent on demand. Each question maps to an answer in the existing knowledge JSON. This keeps the original FAQ labels valid and avoids another migration. Unique questions prevent silent overwrites. We reserve note IDs for context overrides and limit FAQs to 12 pairs per agent to bound prompt size.
 
 The server saves all settings together. Each model call reads the current agent and checks for changes before publishing. Review drafts keep the text the model proposed at the time. A rename changes the displayed name on existing conversations because messages reference the agent ID.
+
+## v0.11.3 — Direct agent access
+
+Owners can test their own agents through a normal private thread with normal reviews. Other users can chat through either an explicit share or a current group membership. Neither path gives access to other people's transcripts or the configuration.
+
+The owner selects a registered number. The server resolves the recipient from the human DM and checks agent ownership. SQLite commits the message and access grant together. Retrying the same message ID cannot grant access twice. A share remains valid after group membership ends. Revocation is outside this release.

@@ -1,4 +1,4 @@
-# Sangam · v0.11.1
+# Sangam · v0.11.3
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -40,6 +40,14 @@ The server binds to loopback. Use Chrome device emulation at 360 × 640 for mobi
 
 Each link is tied to one number. It stops working after acceptance, owner departure or step-down, or **Revoke all links**. Revocation affects all outstanding links for that group. There is no timed expiry. Only the two participants can open a human DM. Agents cannot participate in these chats.
 
+## Share an agent directly
+
+1. In **Rooms → My agents**, choose **Chat** to test your own agent before adding it to any group. It uses the normal review inbox.
+2. Choose **Share**, enter another registered user’s mobile number and tap **Send agent**. Check the number first. Direct access stays in effect and this release has no revoke button.
+3. The recipient opens your human DM and taps **Chat with agent**. They can also use **Rooms → New DM**. Both routes reopen their own private thread.
+
+Sharing grants chat access only. Each person's history and private notes stay in their own thread. Only the owner can share the agent. Copying a card’s text grants no access.
+
 ## Private agent conversations
 
 1. As Rahul, open **Rooms → New DM → Chat with @Society**. The same shortcut is in Gulmohar Heights under **Room info**. Each resident has one thread per agent across all shared groups.
@@ -47,7 +55,7 @@ Each link is tied to one number. It stops working after acceptance, owner depart
 3. As Rahul, ask “What is the status of my renovation documents?” without a mention. The DM can use the personal note. A group mention cannot. The agent uses global knowledge and up to five prior exchanges from this private thread, with no group discussion.
 4. Ask to book the clubhouse. Priya sees the escalated request and its summary in her inbox. The response returns to Rahul’s private thread. The owner can see which residents opened a DM and manage their notes, but cannot browse the DM transcript.
 
-Starting or sending messages requires at least one shared group with that agent. If access ends, the resident can still read previous replies. The local demo uses mock authentication and plaintext storage.
+Owners and direct recipients can start and send messages without a group. Other users need at least one current group with the agent. If access ends, the resident can still read previous replies. The local demo uses mock authentication and plaintext storage.
 
 ## Create a room with co-owners
 

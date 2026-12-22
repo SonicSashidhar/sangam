@@ -298,6 +298,7 @@ export function createApp(
           properties: {
             id: { type: "string", format: "uuid" },
 
+            shareAgent: { type: "string", minLength: 3, maxLength: 24 },
             detailFor: {
               type: "integer",
               minimum: 1,
@@ -314,6 +315,26 @@ export function createApp(
       },
     },
     async ({ body, account, room }, reply) => {
+      // Only an owner can share, and the human DM determines the recipient.
+      let recipient: string | undefined;
+      if (body.shareAgent) {
+        const peer = rooms.peer(room, account!.id);
+        const agent = owned(db, account!.id).find(
+          (a) => a.id === body.shareAgent,
+        );
+        if (
+          !agent ||
+          !peer ||
+          body.detailFor ||
+          body.text !== "Shared " + agent.handle
+        )
+          return reply
+            .code(403)
+            .send({
+              error: "Share your own agent in a direct chat with another user.",
+            });
+        recipient = String(peer.id);
+      }
       // Preserve successful retry acknowledgements even after a link was consumed.
       const invites = Array.from(
         body.text.matchAll(/#\/join\/([a-f0-9-]{36})/gi),
@@ -333,7 +354,7 @@ export function createApp(
       if (direct && !rooms.available(account!.id, direct))
         return reply
           .code(403)
-          .send({ error: "You no longer share a group with this agent." });
+          .send({ error: "Ask the owner to share this agent with you." });
       const addressed = body.detailFor
         ? []
         : direct
@@ -348,12 +369,14 @@ export function createApp(
         room,
         { ...body, sender: account!.id },
         target?.id,
+        recipient,
       );
       if (!result)
         return reply.code(409).send({ error: "Request no longer open" });
       const { message, created } = result;
       if (!created)
         return message.text === body.text &&
+          message.shareAgent === (body.shareAgent ?? null) &&
           message.replyTo === (body.detailFor ?? null)
           ? message
           : reply.code(409).send({ error: "Message ID reused" });

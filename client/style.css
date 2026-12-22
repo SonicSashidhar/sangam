@@ -786,3 +786,19 @@ nav .ask ~ button:last-child {
 .agentForm .reviewActions {
   margin-top: 16px;
 }
+
+.rooms .review form.notes {
+  display: block;
+}
+.reviews > small {
+  color: #405d50;
+  margin: 8px 0 14px;
+}
+article .sharedAgent button {
+  margin-top: 6px;
+  background: #11604b;
+  color: white;
+  padding: 0 14px;
+  border-radius: 16px;
+  white-space: normal;
+}

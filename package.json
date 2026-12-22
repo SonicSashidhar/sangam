@@ -1,6 +1,6 @@
 {
   "name": "sangam",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "start": "tsx src/server.ts --production",
     "test": "tsx --test tests/*.test.ts",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "eval": "tsx --test tests/society.eval.ts"
   },
   "engines": {
     "node": ">=22.14.0"

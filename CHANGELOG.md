@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.6.3 — Live decision evals
+
+- Added two FAQ answers, three escalations and two refusals covering all five decision reasons. Run them separately from offline tests with `npm run eval`.
+
 ## v0.6.2 — Inline review edits
 
 - Edit the suggested reply directly. Approve changes to Approve & send for edits, which retain the EDIT audit action.

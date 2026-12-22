@@ -1,4 +1,4 @@
-# Sangam · v0.6.2
+# Sangam · v0.6.3
 
 A mobile chat room with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -97,6 +97,7 @@ After stopping the demo, use `Remove-Item Env:SANGAM_DB` in the same shell to re
 
 ## Verify
 
+- `npm run eval` runs [seven live decision cases](tests/society.eval.ts) with DEEPSEEK_API_KEY and a fresh in-memory society. Each case checks the final action and reason after guardrails, then asks DeepSeek to grade the response and any private draft. A full run uses 14 paid requests. The same model can miss its own mistakes.
 - `npm test` runs API, paging and stream replay tests.
 - `npm run build` type-checks and builds production assets. Run `npm start` to serve them.
 - After building, `npm run test:browser` runs Playwright against a temporary server on port 4173. Install Chrome or set BROWSER_CHANNEL to msedge for installed Edge. Tests capture screenshots under test-results.

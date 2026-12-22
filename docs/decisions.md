@@ -184,3 +184,9 @@ The old numeric filter treated a time in a question as evidence and rejected val
 | Estimated judge cost | $0.002777 | $0.002760 |
 
 These are individual runs. Cache hits, timing and model outputs vary. An intermediate run passed 33/36, including a wrong exception time. The final prompt narrows single-date answers and specifies a neutral holding message. The original v0.11.4 independent checks passed 2/8. The old mobile fixture omits the required public reply and passed when rerun with that one field supplied. The other failures cover two synthetic factual contradictions, two lost follow-up details and reconnect ordering. English remains the response language.
+
+## v0.13.0 — Human takeover
+
+A separate SQLite row pauses routing for one chat, agent and requester. This lets an owner assist multiple residents without freezing a group. The original review stays open while the owner talks. The same transaction records each owner action with its chat message and actor. Explicit hand-back avoids switching speakers in the middle of a delayed conversation. If an owner disappears the thread stays paused. No inactivity timer is included.
+
+Only attached turns enter the private inbox. A DM handover never grants owner membership. Revision checks protect owners working in multiple tabs and prevent approving a draft after unseen changes.

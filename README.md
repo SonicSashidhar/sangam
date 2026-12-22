@@ -1,4 +1,4 @@
-# Sangam · v0.12.0
+# Sangam · v0.13.0
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
 
@@ -121,6 +121,14 @@ Only the owner can manage notes. DeepSeek receives the text, and public answers 
 3. Priya opens **Inbox** in the group header. The pending count updates live. Only the agent owner can fetch the question, context summary, suggested response and follow-ups together in the inbox.
 4. **Approve** sends the stored suggestion. Edit the suggestion directly to change the button to **Approve & send**. Both display the agent and the approving human. **Reply** starts blank and sends as the owner. For approval requests, **Decline** opens an editable rejection. **Decline & send** closes the request and identifies who declined it. All actions publish the exact selected text without another model call.
 5. The response quotes the original question. Priya can check **Resolved** for the decision. A second attempt gets HTTP 409. The demo records an approval message only and has no reservation calendar.
+
+### Human takeover
+
+Choose **Take over** on a pending review. In **Active**, send as yourself. The group sees who joined. The requester can mention that agent or use **Add details** on that request. In an agent DM the banner indicates when new messages go to the owner. Earlier unrelated DM history stays private. Each requester, agent and chat has its own hand-back. A takeover survives restarts until the owner ends it.
+
+**Hand back to AI** leaves the request pending. **Send & finish** publishes a final human reply, closes the review and resumes AI. Neither creates a booking. The next model turn includes up to five attached human messages per recent request, each capped at 400 characters. The original draft stays fixed. Check it against new details before approval.
+
+Use the review’s current `revision` with each command. A stale version returns 412. Takeover uses `JOIN`, `SAY` with a reply, `BACK` or `REPLY` to finish. In a private agent chat the client echoes the current `live` event value to prevent delivery to a different handler during a transition.
 
 The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. Use `{"action":"DECLINE","reply":"..."}` only for approval requests. Residents get HTTP 403. An owner receives HTTP 404 for another owner’s review ID. Only the owner receives the pending count through SSE.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.13.0 — Human takeover
+
+- Owners can take over several reviews independently, chat from Active and hand each one back. Chat markers and owner messages persist through restarts.
+- Attached details and owner messages follow the request into the next model turn. New details invalidate stale approvals.
+
 ## v0.12.0 — Agent decisions
 
 - Added conversational answers for greetings and thanks. DeepSeek distinguishes questions about fees or payment methods from requests to take action.

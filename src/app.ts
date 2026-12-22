@@ -14,7 +14,7 @@ import {
   type Message,
   type Note,
   type Send,
-  type Resolution,
+  type ReviewCommand,
 } from "./chat.ts";
 
 declare module "fastify" {
@@ -59,6 +59,11 @@ export function createApp(
   // Send only a short preview to a visible chat list, after checking current membership.
   function publish(m: Message) {
     broadcast(m.room, frame(m));
+    if ((m.event === "JOIN" || m.event === "BACK") && rooms.agentChat(m.room))
+      broadcast(
+        m.room,
+        "event: live\ndata: " + (m.event === "JOIN" ? m.replyTo : 0) + "\n\n",
+      );
     const preview =
       "event: preview\ndata: " +
       JSON.stringify({
@@ -216,7 +221,7 @@ export function createApp(
     return store.inbox(owner);
   });
   // Accept a server-side draft or the exact text written by the owner.
-  app.post<{ Params: { id: string }; Body: Resolution }>(
+  app.post<{ Params: { id: string }; Body: ReviewCommand }>(
     "/escalations/:id/resolve",
     async (req, reply) => {
       const owner = req.account!.id;
@@ -226,20 +231,23 @@ export function createApp(
         !/^\d+$/.test(req.params.id) ||
         !Number.isSafeInteger(Number(req.params.id)) ||
         !body ||
-        (body.action === "APPROVE"
-          ? Object.keys(body).length !== 1
-          : !["EDIT", "REPLY", "DECLINE"].includes(body.action) ||
+        (body.revision !== undefined &&
+          (!Number.isSafeInteger(body.revision) || body.revision < 0)) ||
+        (["APPROVE", "JOIN", "BACK"].includes(body.action)
+          ? Object.keys(body).length !== (body.revision === undefined ? 1 : 2)
+          : !["EDIT", "REPLY", "DECLINE", "SAY"].includes(body.action) ||
+            !("reply" in body) ||
             typeof body.reply !== "string" ||
             !body.reply.trim() ||
             body.reply.length > limit ||
-            Object.keys(body).length !== 2)
+            Object.keys(body).length !== (body.revision === undefined ? 2 : 3))
       )
         return reply.code(400).send();
       const saved = store.resolve(Number(req.params.id), owner, body);
       if (typeof saved === "number") return reply.code(saved).send();
-      publish(saved);
-      notifyOwner(saved.replyTo!);
-      return saved;
+      for (const message of saved) publish(message);
+      notifyOwner(saved[0].replyTo!);
+      return saved[0];
     },
   );
   const active = new Set<string>();
@@ -334,6 +342,11 @@ export function createApp(
             id: { type: "string", format: "uuid" },
 
             shareAgent: { type: "string", minLength: 3, maxLength: 24 },
+            live: {
+              type: "integer",
+              minimum: 0,
+              maximum: Number.MAX_SAFE_INTEGER,
+            },
             detailFor: {
               type: "integer",
               minimum: 1,
@@ -398,10 +411,32 @@ export function createApp(
       if (addressed.length > 1)
         return reply.code(400).send({ error: "Mention one agent at a time." });
       const target = addressed[0];
+      const live = target && store.takeover(room, account!.id, target.id);
+      // A delayed DM must never silently change its recipient.
+      const retry = db
+        .prepare(
+          "SELECT reply_to FROM messages WHERE room=? AND sender=? AND id=?",
+        )
+        .get(room, account!.id, body.id);
+      if (
+        direct &&
+        !body.detailFor &&
+        !retry &&
+        (body.live ?? 0) !== (live ?? 0)
+      )
+        return reply
+          .code(409)
+          .send({
+            error:
+              "Chat handler changed. Check who is replying and send again.",
+          });
+      const detailFor =
+        body.detailFor ??
+        (retry && target ? Number(retry.reply_to) || undefined : live);
       const result = store.save(
         room,
-        { ...body, sender: account!.id },
-        target?.id,
+        { ...body, detailFor, sender: account!.id },
+        detailFor ? undefined : target?.id,
         recipient,
       );
       if (!result)
@@ -410,12 +445,12 @@ export function createApp(
       if (!created)
         return message.text === body.text &&
           message.shareAgent === (body.shareAgent ?? null) &&
-          message.replyTo === (body.detailFor ?? null)
+          message.replyTo === (detailFor ?? null)
           ? message
           : reply.code(409).send({ error: "Message ID reused" });
       publish(message);
       reply.code(201).send(message);
-      if (body.detailFor) notifyOwner(body.detailFor);
+      if (detailFor) notifyOwner(detailFor);
       else if (target)
         void respond(message, target).catch(() =>
           app.log.error("Could not store the agent reply"),
@@ -468,6 +503,11 @@ export function createApp(
     }
     const expires = request.account!.expires;
     const user = request.account!.id;
+    const dm = room && rooms.agentChat(room);
+    if (dm)
+      stream.write(
+        "event: live\ndata: " + (store.takeover(room, user, dm) ?? 0) + "\n\n",
+      );
     streams.set(stream, {
       session: sessionKey(request),
       expires,

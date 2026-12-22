@@ -57,6 +57,22 @@ test("agent DM uses personal notes and returns reviews only to the resident", as
     await input.press("Enter");
     await page.getByRole("button", { name: /Pending/ }).click();
     await expect(page.getByText(/Private DM · Society/)).toBeVisible();
+    await page.getByText("Take over", { exact: true }).click();
+    await expect(resident.getByText(/Owner assisting/)).toBeVisible();
+    await page
+      .getByLabel("Reply as yourself")
+      .fill("Please specify the floor.");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(resident.locator("article").last()).toContainText(
+      "Please specify",
+    );
+    await input.fill("Third floor");
+    await input.press("Enter");
+    await expect(page.getByText(/Resident: Third floor/)).toBeVisible();
+    await page.screenshot({ path: "test-results/takeover.png" });
+    await page.getByText("Hand back to AI").click();
+    await expect(resident.getByText(/Owner assisting/)).toHaveCount(0);
+    await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(resident.getByText(/Approved by Priya/)).toBeVisible();
     await resident.screenshot({ path: "test-results/agent-dm.png" });
@@ -111,7 +127,8 @@ test("resident and owner see the full review loop at 360px", async ({
         await resident.getByText("Add details").click();
         await resident.getByRole("textbox").fill("From 5 to 8 PM");
         await resident.getByRole("button", { name: "Send" }).click();
-        await expect(page.getByText("From 5 to 8 PM")).toBeVisible();
+        await expect(page.getByText(/From 5 to 8 PM/)).toBeVisible();
+        await page.getByRole("checkbox").check();
         await page.screenshot({ path: "test-results/inbox.png" });
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),

@@ -8,7 +8,18 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 14) return db;
+  if (version === 15) return db;
+  // Keep live routing separate from the immutable chat and review history.
+  function addTakeovers() {
+    db.exec(`BEGIN IMMEDIATE;
+      CREATE TABLE takeovers(room TEXT NOT NULL, resident TEXT NOT NULL, agent TEXT NOT NULL,
+        trigger INTEGER UNIQUE NOT NULL REFERENCES messages(seq), PRIMARY KEY(room,resident,agent)) STRICT;
+      CREATE TABLE takeover_events(message INTEGER PRIMARY KEY REFERENCES messages(seq),
+        kind TEXT NOT NULL CHECK(kind IN ('JOIN','SAY','BACK'))) STRICT;
+      PRAGMA user_version=15; COMMIT;`);
+    return db;
+  }
+  if (version === 14) return addTakeovers();
   // Bind agent access to a verified recipient and the DM message that granted it.
   function addShares() {
     db.exec(`BEGIN IMMEDIATE;
@@ -16,7 +27,7 @@ export function openDatabase(path: string) {
         agent TEXT NOT NULL REFERENCES agents(id),recipient TEXT NOT NULL REFERENCES users(id)) STRICT;
       CREATE INDEX shared_with ON agent_shares(recipient,agent);
       PRAGMA user_version=14; COMMIT;`);
-    return db;
+    return addTakeovers();
   }
   if (version === 13) return addShares();
   // Preserve existing references and reserve the two original handles.

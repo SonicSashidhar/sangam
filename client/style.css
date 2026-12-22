@@ -1152,3 +1152,18 @@ button:focus-visible {
   background: #e1f4eb;
   color: #075b45;
 }
+
+.review > button {
+  margin-top: 10px;
+  display: block;
+  color: #11604b;
+  border: 1px solid #b7d0c7;
+}
+.review input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  vertical-align: middle;
+}
+.inbox nav button {
+  font-size: 13px;
+}

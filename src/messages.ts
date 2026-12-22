@@ -1,7 +1,7 @@
 import type { Agent, Outcome } from "./society.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentId } from "./chat.ts";
-import type { Message, Send, Resolution, Review, Note } from "./chat.ts";
+import type { Message, Send, ReviewCommand, Review, Note } from "./chat.ts";
 
 import { demoRoom } from "./chat.ts";
 
@@ -37,11 +37,11 @@ export function openMessages(db: DatabaseSync) {
       throw error;
     }
   }
-  const columns = `seq,room,coalesce(sender,agent) AS sender,agent,(SELECT agent FROM agent_shares WHERE message=messages.seq) AS shareAgent,reply_to AS replyTo,id,text,time,
+  const columns = `(SELECT kind FROM takeover_events WHERE message=messages.seq) AS event,seq,room,coalesce(sender,agent) AS sender,agent,(SELECT agent FROM agent_shares WHERE message=messages.seq) AS shareAgent,reply_to AS replyTo,id,text,time,
  (SELECT name FROM users WHERE users.id=messages.reviewed_by) AS reviewer,
  EXISTS(SELECT 1 FROM escalations e JOIN audit_events v ON v.escalation_id=e.id WHERE e.resolution_id=messages.seq AND v.action='DECLINE') AS declined,
  (SELECT substr(q.text,1,140) FROM messages q WHERE q.seq=messages.reply_to) AS quote,
- (SELECT q.sender FROM agent_runs r JOIN escalations e ON e.run_id=r.id JOIN messages q ON q.seq=r.trigger_message_id WHERE r.response_message_id=messages.seq AND e.status='OPEN') AS waiting,
+ (SELECT q.sender FROM agent_runs r JOIN escalations e ON e.run_id=r.id JOIN messages q ON q.seq=r.trigger_message_id WHERE (r.response_message_id=messages.seq OR (r.trigger_message_id=messages.reply_to AND EXISTS(SELECT 1 FROM takeover_events WHERE message=messages.seq AND kind='SAY'))) AND e.status='OPEN') AS waiting,
  coalesce((SELECT name FROM users WHERE users.id=messages.sender),(SELECT name FROM agents WHERE agents.id=messages.agent)) AS name`;
   const insert =
     db.prepare(`INSERT INTO messages(room,sender,id,text,time,reply_to)
@@ -53,13 +53,21 @@ export function openMessages(db: DatabaseSync) {
     db.prepare(`INSERT INTO messages(room,agent,reply_to,id,text,time)
  VALUES(?, ?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING seq`);
   const context =
-    db.prepare(`SELECT q.text AS question,a.text AS answer FROM messages q
+    db.prepare(`SELECT q.seq,q.text AS question,a.text AS answer FROM messages q
  JOIN agent_runs r ON r.trigger_message_id=q.seq AND r.agent_id=?
  JOIN messages a ON a.reply_to=q.seq AND a.room=q.room
  WHERE q.room=? AND q.sender=? AND q.seq<?
  AND (a.reviewed_by IS NOT NULL OR (a.agent=r.agent_id AND NOT EXISTS
  (SELECT 1 FROM messages f WHERE f.reply_to=q.seq AND f.reviewed_by IS NOT NULL)))
  ORDER BY q.seq DESC LIMIT 5`);
+  // Keep the most recent human turns attached to their original request.
+  const followups = db.prepare(`SELECT d.text, t.kind FROM messages d
+    LEFT JOIN takeover_events t ON t.message=d.seq
+    WHERE d.reply_to=? AND d.sender IS NOT NULL AND d.reviewed_by IS NULL
+    AND (t.kind IS NULL OR t.kind='SAY') ORDER BY d.seq DESC LIMIT 5`);
+  const live = db.prepare(
+    "SELECT trigger FROM takeovers WHERE room=? AND resident=? AND agent=?",
+  );
   // Inspect a bounded public window before filtering out other agents and duplicate personal turns.
   const discussion = db.prepare(`
     WITH recent AS (
@@ -71,7 +79,8 @@ export function openMessages(db: DatabaseSync) {
     JOIN users u ON u.id=coalesce(m.reviewed_by,m.sender)
     LEFT JOIN agent_runs r ON r.trigger_message_id=coalesce(m.reply_to,m.seq)
     LEFT JOIN messages q ON q.seq=r.trigger_message_id
-    WHERE (r.agent_id IS NULL OR r.agent_id=?)
+    WHERE NOT EXISTS(SELECT 1 FROM takeover_events WHERE message=m.seq AND kind!='SAY')
+      AND (r.agent_id IS NULL OR r.agent_id=?)
       AND (q.sender IS NULL OR q.sender<>? OR (m.reply_to IS NOT NULL AND m.reviewed_by IS NULL))
     ORDER BY m.seq`);
   const page = db.prepare(
@@ -101,6 +110,10 @@ export function openMessages(db: DatabaseSync) {
   }
   return {
     notes,
+    // Find the open human thread for exactly this resident, agent and chat.
+    takeover(room: string, user: string, agent: string) {
+      return live.get(room, user, agent)?.trigger as number | undefined;
+    },
     // Derive the room and agent on the server instead of accepting arbitrary IDs.
     addNote(
       agent: AgentId,
@@ -151,7 +164,10 @@ export function openMessages(db: DatabaseSync) {
           `SELECT CASE WHEN c.room IS NULL THEN (SELECT name FROM rooms WHERE id=q.room) ELSE 'Private DM' END AS roomName,
       substr(c.room,1,8) AS chatRef,e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
       q.text AS question,r.reason,r.summary,r.suggested_reply AS draft, v.sent_text AS sent, v.action, admin.name AS actor,
-      (SELECT json_group_array(d.text ORDER BY d.seq) FROM messages d WHERE d.reply_to=q.seq AND d.sender=q.sender AND d.reviewed_by IS NULL) AS details
+      EXISTS(SELECT 1 FROM takeovers WHERE trigger=q.seq) AS active,
+      coalesce((SELECT max(seq) FROM messages WHERE reply_to=q.seq AND sender IS NOT NULL),0) AS revision,
+      (SELECT json_group_array(CASE WHEN t.kind='SAY' THEN 'Owner: '||d.text WHEN t.kind IS NULL THEN 'Resident: '||d.text ELSE d.text END ORDER BY d.seq)
+       FROM messages d LEFT JOIN takeover_events t ON t.message=d.seq WHERE d.reply_to=q.seq AND d.reviewed_by IS NULL AND d.sender IS NOT NULL) AS details
       FROM escalations e JOIN agent_runs r ON r.id=e.run_id JOIN agents a ON a.id=r.agent_id
       JOIN messages q ON q.seq=r.trigger_message_id JOIN users u ON u.id=q.sender
       LEFT JOIN audit_events v ON v.escalation_id=e.id LEFT JOIN users admin ON admin.id=v.actor
@@ -165,18 +181,91 @@ export function openMessages(db: DatabaseSync) {
         );
     },
     // Claim the open request, publish exactly one response and audit it in a single commit.
-    resolve(id: number, owner: string, body: Resolution) {
+    resolve(id: number, owner: string, body: ReviewCommand) {
       return transaction(() => {
         const row = db
           .prepare(
-            `SELECT e.run_id,r.reason,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
+            `SELECT e.status,q.sender,a.handle,u.name AS resident,p.name AS owner,
+          coalesce((SELECT max(seq) FROM messages WHERE reply_to=q.seq AND sender IS NOT NULL),0) AS revision,
+          e.run_id,r.reason,r.trigger_message_id,r.suggested_reply,r.agent_id,q.room
           FROM escalations e JOIN agent_runs r ON e.run_id=r.id JOIN agents a ON a.id=r.agent_id
-          JOIN messages q ON q.seq=r.trigger_message_id WHERE e.id=? AND a.owner=? AND
+          JOIN messages q ON q.seq=r.trigger_message_id JOIN users u ON u.id=q.sender JOIN users p ON p.id=a.owner WHERE e.id=? AND a.owner=? AND
           (EXISTS (SELECT 1 FROM agent_chats WHERE room=q.room AND agent=a.id AND resident=q.sender)
           OR (EXISTS (SELECT 1 FROM memberships WHERE room=q.room AND user=a.owner AND role='owner') AND EXISTS (SELECT 1 FROM room_agents WHERE room=q.room AND agent=a.id)))`,
           )
           .get(id, owner);
         if (!row) return 404;
+        if (row.status !== "OPEN") return 409;
+        const trigger = row.trigger_message_id;
+        const current = live.get(row.room, row.sender, row.agent_id)?.trigger;
+        const active = current === trigger;
+        if (
+          (body.revision !== undefined ||
+            active ||
+            body.action === "APPROVE" ||
+            body.action === "EDIT") &&
+          (body.revision ?? 0) !== row.revision
+        )
+          return 412;
+        // Store each owner action as an attributed chat message in the same transaction.
+        function event(kind: "JOIN" | "BACK" | "SAY", text: string) {
+          const seq = insert.run(
+            row!.room,
+            owner,
+            crypto.randomUUID(),
+            text,
+            Date.now(),
+            trigger,
+          ).lastInsertRowid;
+          db.prepare("INSERT INTO takeover_events VALUES(?,?)").run(seq, kind);
+          return bySeq.get(seq) as Message;
+        }
+        // Release just this request and publish the hand-back marker.
+        function release() {
+          db.prepare("DELETE FROM takeovers WHERE trigger=?").run(trigger);
+          return event(
+            "BACK",
+            row!.owner +
+              " handed " +
+              row!.resident +
+              " back to " +
+              row!.handle +
+              ".",
+          );
+        }
+        if (body.action === "JOIN") {
+          if (
+            current ||
+            db
+              .prepare(
+                `SELECT 1 FROM agent_runs r JOIN messages m ON r.trigger_message_id=m.seq
+            WHERE m.room=? AND m.sender=? AND r.agent_id=? AND r.status='RUNNING'`,
+              )
+              .get(row.room, row.sender, row.agent_id)
+          )
+            return 409;
+          db.prepare("INSERT INTO takeovers VALUES(?,?,?,?)").run(
+            row.room,
+            row.sender,
+            row.agent_id,
+            trigger,
+          );
+          return [
+            event(
+              "JOIN",
+              row.owner +
+                " is now assisting " +
+                row.resident +
+                " for " +
+                row.handle +
+                ".",
+            ),
+          ];
+        }
+        if (body.action === "BACK") return active ? [release()] : 409;
+        if (body.action === "SAY")
+          return active ? [event("SAY", body.reply)] : 409;
+        if (active && body.action !== "REPLY") return 409;
         if (body.action === "DECLINE" && row.reason !== "APPROVAL_REQUIRED")
           return 400;
         const text =
@@ -218,7 +307,8 @@ export function openMessages(db: DatabaseSync) {
         db.prepare("UPDATE agent_runs SET status='COMPLETED' WHERE id=?").run(
           row.run_id,
         );
-        return bySeq.get(seq) as Message;
+        const final = bySeq.get(seq) as Message;
+        return active ? [final, release()] : [final];
       });
     },
     // Save a new human message and start its agent run in the same transaction.
@@ -319,7 +409,20 @@ export function openMessages(db: DatabaseSync) {
         .all(agent, m.room, m.sender, m.seq)
         .reverse()
         .flatMap((row) => [
-          { role: "user" as const, content: String(row.question) },
+          {
+            role: "user" as const,
+            content: [
+              String(row.question),
+              ...followups
+                .all(row.seq)
+                .reverse()
+                .map(
+                  (d) =>
+                    (d.kind ? "Owner said: " : "Resident added: ") +
+                    String(d.text).slice(0, 400),
+                ),
+            ].join("\n"),
+          },
           { role: "assistant" as const, content: String(row.answer) },
         ]);
     },

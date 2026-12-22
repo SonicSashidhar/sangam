@@ -245,6 +245,7 @@ function Chat({
   const [settings, manage] = useState(false);
   const [signal, signalInbox] = useState<InboxSignal>();
   const [inbox, openInbox] = useState(false);
+  const [live, setLive] = useState(0);
   const [closedDetail, markClosed] = useState(false);
   const [inviteError, reportInvite] = useState("");
   const [detail, attach] = useState<Message | null>(null);
@@ -272,6 +273,7 @@ function Chat({
       stream.close();
       home();
     });
+    stream.addEventListener("live", (e) => setLive(Number(e.data)));
     stream.addEventListener("inbox", (e) => signalInbox(JSON.parse(e.data)));
     // Refresh membership when a dropped stream reconnects.
     let connected = false;
@@ -389,6 +391,7 @@ function Chat({
     const m = pending || {
       id: crypto.randomUUID(),
       text: draft.trim(),
+      live: room.agentChat ? live : undefined,
       detailFor: detail?.replyTo ?? undefined,
     };
     markClosed(false);
@@ -427,6 +430,13 @@ function Chat({
         attach(null);
         busy(null);
         markClosed(true);
+        return;
+      }
+      if (res.status === 409 && room.agentChat) {
+        busy(null);
+        reportInvite(
+          "Chat handler changed. Check who is replying and send again.",
+        );
         return;
       }
       if (!res.ok) throw Error();
@@ -577,80 +587,89 @@ function Chat({
           </section>
         )}
         <div role="log">
-          {messages.map((m, i) => (
-            <div key={key(m)}>
-              {(!i ||
-                new Date(messages[i - 1].time).toDateString() !==
-                  new Date(m.time).toDateString()) && (
-                <div class="day">{chatDate(m.time)}</div>
-              )}
-              <article
-                tabIndex={-1}
-                id={"msg-" + m.seq}
-                class={m.agent ? "agent" : m.sender === me.id ? "mine" : ""}
-              >
-                {(m.agent ||
-                  (!room.direct && !room.agentChat && m.sender !== me.id) ||
-                  m.reviewer) && (
-                  <b>
-                    {m.name}
-                    {m.agent && <em>AI</em>}
-                  </b>
+          {messages.map((m, i) =>
+            m.event && m.event !== "SAY" ? (
+              <div key={key(m)} class="day">
+                {m.text}
+              </div>
+            ) : (
+              <div key={key(m)}>
+                {(!i ||
+                  new Date(messages[i - 1].time).toDateString() !==
+                    new Date(m.time).toDateString()) && (
+                  <div class="day">{chatDate(m.time)}</div>
                 )}
-                {m.replyTo && (
-                  <button
-                    class="quote"
-                    disabled={!messages.some((q) => q.seq === m.replyTo)}
-                    title="Go to original message"
-                    onClick={() => {
-                      const original = document.getElementById(
-                        "msg-" + m.replyTo,
-                      );
-                      original?.scrollIntoView({ block: "center" });
-                      original?.focus({ preventScroll: true });
-                    }}
-                  >
-                    {messages.find((q) => q.seq === m.replyTo)?.text ||
-                      m.quote ||
-                      "Earlier question"}
-                  </button>
-                )}
-                <MessageText text={m.text} />
-                {room.direct && m.shareAgent && (
-                  <div class="sharedAgent">
-                    <AgentChatButton id={m.shareAgent} open={open} />
-                  </div>
-                )}
-                {m.waiting && (
-                  <div class="waiting">
-                    Awaiting review{" "}
-                    {me.id === m.waiting && (
-                      <button
-                        disabled={!!pending}
-                        onClick={() => {
-                          markClosed(false);
-                          attach(m);
-                          input.current?.focus();
-                        }}
-                      >
-                        Add details
-                      </button>
-                    )}
-                  </div>
-                )}
-                {m.reviewer && (
-                  <div class={m.declined ? "approval declined" : "approval"}>
-                    {m.declined
-                      ? "Declined by " + m.reviewer
-                      : m.agent
-                        ? "✓ Approved by " + m.reviewer
-                        : "✓ Human admin reply"}
-                  </div>
-                )}
-                <time>{format.format(m.time)}</time>
-              </article>
-            </div>
-          ))}
+                <article
+                  tabIndex={-1}
+                  id={"msg-" + m.seq}
+                  class={m.agent ? "agent" : m.sender === me.id ? "mine" : ""}
+                >
+                  {(m.agent ||
+                    (!room.direct && !room.agentChat && m.sender !== me.id) ||
+                    m.event ||
+                    m.reviewer) && (
+                    <b>
+                      {m.name}
+                      {m.agent && <em>AI</em>}
+                    </b>
+                  )}
+                  {m.replyTo && (
+                    <button
+                      class="quote"
+                      disabled={!messages.some((q) => q.seq === m.replyTo)}
+                      title="Go to original message"
+                      onClick={() => {
+                        const original = document.getElementById(
+                          "msg-" + m.replyTo,
+                        );
+                        original?.scrollIntoView({ block: "center" });
+                        original?.focus({ preventScroll: true });
+                      }}
+                    >
+                      {messages.find((q) => q.seq === m.replyTo)?.text ||
+                        m.quote ||
+                        "Earlier question"}
+                    </button>
+                  )}
+                  <MessageText text={m.text} />
+                  {room.direct && m.shareAgent && (
+                    <div class="sharedAgent">
+                      <AgentChatButton id={m.shareAgent} open={open} />
+                    </div>
+                  )}
+                  {m.waiting && (m.event !== "SAY" || me.id === m.waiting) && (
+                    <div class="waiting">
+                      {m.event === "SAY" ? "" : "Awaiting review "}
+                      {me.id === m.waiting && (
+                        <button
+                          disabled={!!pending}
+                          onClick={() => {
+                            markClosed(false);
+                            attach(m);
+                            input.current?.focus();
+                          }}
+                        >
+                          {m.event === "SAY"
+                            ? "Reply to " + m.name
+                            : "Add details"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {m.reviewer && (
+                    <div class={m.declined ? "approval declined" : "approval"}>
+                      {m.declined
+                        ? "Declined by " + m.reviewer
+                        : m.agent
+                          ? "✓ Approved by " + m.reviewer
+                          : "✓ Human admin reply"}
+                    </div>
+                  )}
+                  <time>{format.format(m.time)}</time>
+                </article>
+              </div>
+            ),
+          )}
         </div>
       </div>
       <footer>
@@ -668,7 +687,11 @@ function Chat({
         )}
         {room.agentChat && (
           <div class="groupHint">
-            The agent owner can see your name and any requests sent for review.
+            {live ? (
+              <strong>Owner assisting · Messages go to the owner.</strong>
+            ) : (
+              "The owner sees your name and requests sent for review."
+            )}{" "}
             Chat reference · {room.id.slice(0, 8)}
           </div>
         )}

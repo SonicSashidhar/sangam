@@ -630,7 +630,7 @@ test("only the owner can review and competing approvals produce one public reply
   ).json();
   assert.equal(review.requester, "Rahul");
   assert.equal((await post("Hijack", q.seq, owner)).statusCode, 409);
-  await post("@Society 5 PM", q.seq);
+  const detail = (await post("@Society 5 PM", q.seq)).json();
   assert.equal(calls.length, 1);
   await post("@Society gym?");
   assert.equal(calls.length, 2);
@@ -638,7 +638,7 @@ test("only the owner can review and competing approvals produce one public reply
   // Submit a decision from one browser session.
   const decide = (
     cookies: typeof owner,
-    payload: object = { action: "APPROVE" },
+    payload: object = { action: "APPROVE", revision: detail.seq },
   ) => app.inject({ method: "POST", url, cookies, payload });
   assert.equal((await decide(member)).statusCode, 403);
   assert.equal(
@@ -649,6 +649,7 @@ test("only the owner can review and competing approvals produce one public reply
     (await decide(owner, { action: "EDIT", reply: "  " })).statusCode,
     400,
   );
+  assert.equal((await decide(owner, { action: "APPROVE" })).statusCode, 412);
   const results = await Promise.all([decide(owner), decide(second)]);
   assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409]);
   assert.equal(calls.length, 2);
@@ -881,7 +882,7 @@ test("route one mention, keep notes, human replies, review permissions and usage
   assert.equal(society[0].draft, "draft society");
   assert.equal(maintenance.length, 1);
   assert.equal(maintenance[0].draft, "draft maintenance");
-  assert.deepEqual(maintenance[0].details, ["@Society Tower B"]);
+  assert.deepEqual(maintenance[0].details, ["Resident: @Society Tower B"]);
   const url = "/escalations/" + maintenance[0].id + "/resolve";
   assert.equal((await post(priya, url, { action: "APPROVE" })).statusCode, 404);
   assert.equal(
@@ -898,7 +899,7 @@ test("route one mention, keep notes, human replies, review permissions and usage
     "status?",
   ]);
   assert.deepEqual(calls[3].history, [
-    "@MAINTENANCE lift fault @maintenance",
+    "@MAINTENANCE lift fault @maintenance\nResident added: @Society Tower B",
     "Lift inspected",
     "status?",
   ]);
@@ -1851,4 +1852,90 @@ test("a greeting goes to the model and only the next action reaches the inbox", 
     (await app.inject({ url: "/messages", cookies })).body,
     /Private draft|Private summary/,
   );
+});
+
+test("independent takeovers survive restart, isolate mentions and resume with linked history", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "takeover-")),
+    file = join(dir, "test.db");
+  const calls: string[] = [];
+  // Capture exactly what the model received.
+  const open = () =>
+    createApp(file, async (messages) => {
+      calls.push(JSON.stringify(messages));
+      return {
+        action: "ESCALATE",
+        reason: "APPROVAL_REQUIRED",
+        reply: "Checking.",
+        summary: "Request",
+        draft: "Pending.",
+      };
+    });
+  let app = open();
+  t.after(async () => {
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const owner = await login(app),
+    rahul = await login(app, "9000000002"),
+    other = await login(app, "9000000004");
+  // Send a message to the demo group.
+  const say = (cookies: typeof owner, text: string, id = crypto.randomUUID()) =>
+    app.inject({
+      method: "POST",
+      url: "/messages",
+      cookies,
+      payload: { id, text },
+    });
+  // Exercise the same command route as the inbox.
+  const command = (id: number, action: string, revision = 0, cookies = owner) =>
+    app.inject({
+      method: "POST",
+      cookies,
+      url: "/escalations/" + id + "/resolve",
+      payload: {
+        action,
+        revision,
+        ...(["SAY", "REPLY"].includes(action) ? { reply: "Which slot?" } : {}),
+      },
+    });
+  await say(rahul, "@Society book hall");
+  await say(other, "@Society book gym");
+  assert.equal((await command(1, "JOIN", 0, other)).statusCode, 404);
+  assert.equal((await command(1, "JOIN")).statusCode, 200);
+  const joined = (await command(2, "JOIN")).json();
+  await app.close();
+  app = open();
+  const [b, a] = (
+    await app.inject({ url: "/escalations", cookies: owner })
+  ).json();
+  assert.ok(a.active && b.active);
+  const answer = (await command(1, "SAY", a.revision)).json();
+  assert.equal(answer.event, "SAY");
+  assert.equal(answer.waiting, "demo-2");
+  const uuid = crypto.randomUUID();
+  const turn = (await say(rahul, "@Society 5 PM", uuid)).json();
+  assert.equal((await say(rahul, "@Society 5 PM", uuid)).statusCode, 200);
+  await say(rahul, "unrelated group text");
+  assert.equal(calls.length, 2);
+  assert.equal((await command(1, "BACK", answer.seq)).statusCode, 412);
+  assert.equal((await command(1, "BACK", turn.seq)).statusCode, 200);
+  await say(other, "@Society still here");
+  assert.equal(calls.length, 2);
+  await say(rahul, "@Society next");
+  assert.equal(calls.length, 3);
+  assert.match(calls[2], /Which slot/);
+  assert.match(calls[2], /5 PM/);
+  assert.doesNotMatch(calls[2], /still here|unrelated group/);
+  assert.equal((await command(2, "BACK", joined.seq)).statusCode, 412);
+  const [latest] = (await app.inject({ url: "/escalations", cookies: owner }))
+    .json()
+    .filter((r: { id: number }) => r.id === 2);
+  assert.equal((await command(2, "REPLY", latest.revision)).statusCode, 200);
+  const end = (await app.inject({ url: "/messages", cookies: owner }))
+    .json()
+    .slice(-2);
+  assert.equal(end[0].reviewer, "Priya");
+  assert.equal(end[1].event, "BACK");
+  await say(other, "@Maintenance help");
+  assert.equal(calls.length, 4);
 });

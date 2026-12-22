@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import {
   limit,
   type InboxSignal,
-  type Resolution,
+  type ReviewCommand,
   type Review,
   type Room,
 } from "../src/chat";
@@ -49,8 +49,10 @@ export function Inbox({
       });
     return () => controller.abort();
   }, [signal, version]);
-  const shown = items?.filter(
-    (row) => row.status === (resolved ? "CLOSED" : "OPEN"),
+  const shown = items?.filter((row) =>
+    resolved
+      ? row.status === "CLOSED"
+      : row.status === "OPEN" && !!row.active === (view === "Active"),
   );
   return (
     <main class="inbox">
@@ -65,8 +67,8 @@ export function Inbox({
       </header>
       <nav>
         {(agent
-          ? ["Pending", "Resolved", "Notes"]
-          : ["Pending", "Resolved"]
+          ? ["Pending", "Active", "Resolved", "Notes"]
+          : ["Pending", "Active", "Resolved"]
         ).map((name) => (
           <button
             aria-pressed={name === view}
@@ -75,7 +77,11 @@ export function Inbox({
               say("");
             }}
           >
-            {name === "Pending" ? "Pending · " + signal.count : name}
+            {name === "Pending"
+              ? "Pending · " +
+                (items?.filter((r) => r.status === "OPEN" && !r.active)
+                  .length ?? signal.count)
+              : name}
           </button>
         ))}
       </nav>
@@ -104,7 +110,8 @@ export function Inbox({
               <Card
                 key={item.id}
                 item={item}
-                onSent={(msg) => {
+                onSent={(msg, next) => {
+                  if (next) tab(next);
                   say(msg);
                   reload((v) => v + 1);
                 }}
@@ -112,7 +119,11 @@ export function Inbox({
             ))
           ) : (
             <p>
-              {resolved ? "No resolved requests yet." : "No pending requests."}
+              {resolved
+                ? "No resolved requests yet."
+                : view === "Active"
+                  ? "No active takeovers."
+                  : "No pending requests."}
             </p>
           )}
         </div>
@@ -127,7 +138,7 @@ function Card({
   onSent,
 }: {
   item: Review;
-  onSent: (msg: string) => void;
+  onSent: (msg: string, next?: string) => void;
 }) {
   const [mode, choose] = useState<"REPLY" | "DECLINE">();
   const [draft, edit] = useState(r.draft || "");
@@ -135,8 +146,9 @@ function Card({
   const [text, type] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
-  // A conflict means another session already published the response.
-  async function send(body: Resolution) {
+  const [checked, ack] = useState(0);
+  // Submit against the exact version of the review the owner read.
+  async function send(body: ReviewCommand) {
     if (busy) return;
     wait(true);
     fail(false);
@@ -144,14 +156,28 @@ function Card({
       const res = await fetch("/escalations/" + r.id + "/resolve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, revision: r.revision }),
         signal: AbortSignal.timeout(10000),
       });
-      if (res.status === 409) onSent("Already resolved in another session.");
-      else if (res.ok) onSent("Reply sent to the chat.");
-      else throw Error();
+      if (res.status === 412)
+        onSent("New details arrived. Review them before sending.");
+      else if (res.status === 409)
+        onSent(
+          "Review changed or agent busy. Check the active conversation and retry.",
+        );
+      else if (res.ok) {
+        if (body.action === "JOIN")
+          onSent("You’re assisting " + r.requester + ".", "Active");
+        else if (body.action === "BACK")
+          onSent("AI resumed. Review still pending.", "Pending");
+        else {
+          type("");
+          onSent("Reply sent to the chat.");
+        }
+      } else throw Error();
     } catch {
       fail(true);
+    } finally {
       wait(false);
     }
   }
@@ -179,7 +205,47 @@ function Card({
       ))}
       <b>Conversation summary</b>
       {r.summary || r.question}
-      {r.status === "CLOSED" ? (
+      {!!r.active ? (
+        <>
+          <label>
+            Reply as yourself
+            <textarea
+              value={text}
+              maxLength={limit}
+              onInput={(e) => type(e.currentTarget.value)}
+              disabled={busy}
+            />
+          </label>
+          <div class="reviewActions">
+            <button
+              class="primary"
+              disabled={busy || !text.trim()}
+              onClick={() => send({ action: "SAY", reply: text })}
+            >
+              Send
+            </button>
+            <button
+              disabled={busy || !text.trim()}
+              onClick={() => send({ action: "REPLY", reply: text })}
+            >
+              Send & finish
+            </button>
+          </div>
+          <small>
+            Finish closes the review and resumes AI. Hand back alone keeps it
+            pending.
+          </small>
+          <button
+            disabled={busy || !!text.trim()}
+            onClick={() => send({ action: "BACK" })}
+          >
+            Hand back to AI
+          </button>
+          {error && (
+            <div role="alert">Delivery unconfirmed. Check before retrying.</div>
+          )}
+        </>
+      ) : r.status === "CLOSED" ? (
         <>
           <b>
             {r.action === "DECLINE"
@@ -234,10 +300,25 @@ function Card({
             </>
           ) : (
             <>
+              {!!r.revision && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={checked === r.revision}
+                    onChange={(e) =>
+                      ack(e.currentTarget.checked ? r.revision : 0)
+                    }
+                  />{" "}
+                  I checked the original draft against new details
+                </label>
+              )}
+              <button disabled={busy} onClick={() => send({ action: "JOIN" })}>
+                Take over
+              </button>
               <div class="reviewActions">
                 <button
                   class="primary"
-                  disabled={busy || !draft.trim()}
+                  disabled={busy || !draft.trim() || checked !== r.revision}
                   onClick={() =>
                     send(
                       edited

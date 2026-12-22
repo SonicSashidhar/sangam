@@ -2,6 +2,7 @@ export type User = { id: string; name: string; phone: string };
 export type Send = {
   id: string;
   text: string;
+  live?: number;
   detailFor?: number;
   shareAgent?: string | null;
 };
@@ -12,6 +13,7 @@ export type Message = Send & {
   agent: string | null;
   replyTo: number | null;
   declined: number;
+  event?: "JOIN" | "SAY" | "BACK";
   reviewer: string | null;
   waiting: string | null;
   quote: string | null;
@@ -25,6 +27,12 @@ export const key = (m: Message) => m.sender + ":" + m.id;
 export type Resolution =
   | { action: "APPROVE" }
   | { action: "EDIT" | "REPLY" | "DECLINE"; reply: string };
+export type ReviewCommand = (
+  | Resolution
+  | { action: "JOIN" }
+  | { action: "BACK" }
+  | { action: "SAY"; reply: string }
+) & { revision?: number };
 export type Review = {
   chatRef: string | null;
   roomName: string;
@@ -37,6 +45,8 @@ export type Review = {
   created: number;
   summary: string;
   draft: string;
+  active: number;
+  revision: number;
   details: string[];
   sent: string | null;
   actor: string | null;

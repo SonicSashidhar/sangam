@@ -1408,3 +1408,60 @@ test("agent DMs isolate user notes and history and deliver owner replies private
   );
   assert.equal(calls.length, 4);
 });
+
+test("manual handles are permanent, private until added, and route notes by owner and agent", async (t) => {
+  const calls: string[] = [];
+  const app = createApp(":memory:", async (_, agent) => {
+    calls.push(agent.id);
+    return { action: "ANSWER", reason: "GROUNDED", reply: "Hello" };
+  });
+  t.after(() => app.close());
+  const owner = await login(app),
+    other = await login(app, "9000000004");
+  // Exercise ownership through authenticated HTTP requests.
+  const post = (url: string, payload: object, cookies = owner) =>
+    app.inject({ url, method: "POST", cookies, payload });
+  const body = {
+    name: "Study Desk",
+    purpose: "Class schedules",
+    handle: "@StudyDesk",
+  };
+  assert.equal(
+    (await post("/agents", { ...body, handle: "a.*" })).statusCode,
+    400,
+  );
+  assert.equal((await post("/agents", body)).statusCode, 201);
+  assert.equal(
+    (await post("/agents", { ...body, handle: "studydesk" }, other)).statusCode,
+    409,
+  );
+  assert.doesNotMatch(
+    (await app.inject({ url: "/agents", cookies: other })).body,
+    /StudyDesk/,
+  );
+  const path = "/rooms/sharma-general-store",
+    add = { action: "addAgent", value: "studydesk" };
+  await post("/messages", {
+    id: crypto.randomUUID(),
+    text: "@StudyDesk hidden",
+  });
+  assert.deepEqual(calls, []);
+  assert.equal((await post(path, add, other)).statusCode, 403);
+  assert.equal((await post(path, add)).statusCode, 200);
+  await post("/messages", {
+    id: crypto.randomUUID(),
+    text: "@studyDESK hours?",
+  });
+  assert.deepEqual(calls, ["studydesk"]);
+  const note = { scope: "room", text: "Test", expires: null };
+  assert.equal((await post("/notes", note)).statusCode, 403);
+  assert.equal(
+    (await post("/notes?agent=studydesk", note, other)).statusCode,
+    403,
+  );
+  assert.equal((await post("/notes?agent=studydesk", note)).statusCode, 201);
+  assert.deepEqual(
+    (await app.inject({ url: "/notes?agent=society", cookies: owner })).json(),
+    [],
+  );
+});

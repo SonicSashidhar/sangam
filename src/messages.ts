@@ -121,7 +121,7 @@ export function openMessages(db: DatabaseSync) {
         )
         .run(id, agent, room).changes;
     },
-    // Each demo owner manages one agent, selected from their signed-in identity.
+    // Check whether this account has any agents for inbox access.
     ownedBy(owner: string) {
       return db.prepare("SELECT id FROM agents WHERE owner=?").get(owner)
         ?.id as AgentId | undefined;

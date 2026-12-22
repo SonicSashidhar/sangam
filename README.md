@@ -1,6 +1,10 @@
-# Sangam · v0.10.2
+# Sangam · v0.11.0
 
 A mobile chat app with mock phone sign-in and editable profiles for residents of Gulmohar Heights. Messages survive network interruptions and server restarts.
+
+## My agents
+
+Open Rooms → My agents → New agent. Choose a name, purpose and permanent handle (3–24 letters, digits or underscores, starting with a letter). Handles are unique across accounts, ignoring case. Anyone can create multiple agents. To publish one, open Room info in a group you own and select Add agent. Members can then mention it or start a private chat.
 
 ## Run locally
 

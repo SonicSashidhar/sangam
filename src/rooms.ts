@@ -1,3 +1,4 @@
+import { directory, owned } from "./agents.ts";
 import type { FastifyInstance } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentId, Room } from "./chat.ts";
@@ -34,9 +35,9 @@ export function registerRooms(
       .prepare(
         `SELECT c.room AS id,u.name FROM agent_chats c
     JOIN users u ON u.id=c.resident JOIN agents a ON a.id=c.agent
-    WHERE a.owner=? ORDER BY u.name,c.room`,
+    WHERE a.owner=? AND c.agent=coalesce(?,c.agent) ORDER BY u.name,c.room`,
       )
-      .all(req.account!.id),
+      .all(req.account!.id, (req.query as { agent?: string }).agent ?? null),
   );
   // Reuse one private thread across all groups shared with the same agent.
   app.post<{ Body: { agent: string } }>("/direct/agent", async (req, reply) => {
@@ -203,7 +204,8 @@ export function registerRooms(
         .prepare("SELECT agent FROM room_agents WHERE room=?")
         .all(room)
         .map((a) => a.agent),
-      ownAgent: db.prepare("SELECT id FROM agents WHERE owner=?").get(user)?.id,
+      directory: directory(db, room),
+      ownAgents: owned(db, user),
     };
   }
   // Reject blank and oversized names before creating or renaming a room.
@@ -231,6 +233,7 @@ export function registerRooms(
         ...row,
         direct: !!row.direct,
         agents: JSON.parse(String(row.agents)),
+        directory: directory(db, String(row.id)),
       })),
   );
   // Create the room and its first owner atomically.
@@ -357,9 +360,9 @@ export function registerRooms(
         db
           .prepare(
             `SELECT 1 FROM agent_runs r JOIN messages q ON q.seq=r.trigger_message_id JOIN agents a ON a.id=r.agent_id
-       WHERE q.room=? AND a.owner=? AND r.status IN ('RUNNING','WAITING_FOR_ADMIN')`,
+       WHERE q.room=? AND a.owner=? AND (?<>'removeAgent' OR a.id=?) AND r.status IN ('RUNNING','WAITING_FOR_ADMIN')`,
           )
-          .get(room, user)
+          .get(room, user, action, target)
       )
         return reply.code(409).send({
           error: "Finish your agent’s active requests in this room first.",

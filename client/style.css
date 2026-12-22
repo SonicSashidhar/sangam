@@ -572,6 +572,7 @@ form.notes {
 }
 
 nav:has(.ask) {
+  overflow-x: auto;
   gap: 4px;
   padding-inline: 8px;
 }
@@ -770,4 +771,9 @@ nav .ask ~ button:last-child {
 }
 .rooms details .reviewActions {
   align-items: center;
+}
+
+.agentForm label {
+  display: block;
+  margin: 12px 0 6px;
 }

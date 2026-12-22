@@ -8,7 +8,17 @@ export function openDatabase(path: string) {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON;");
   const version = db.prepare("PRAGMA user_version").get()!.user_version;
-  if (version === 12) return db;
+  if (version === 13) return db;
+  // Preserve existing references and reserve the two original handles.
+  function addHandles() {
+    db.exec(`BEGIN IMMEDIATE;
+      ALTER TABLE agents ADD COLUMN handle TEXT NOT NULL DEFAULT '';
+      UPDATE agents SET handle='@'||upper(substr(id,1,1))||substr(id,2);
+      CREATE UNIQUE INDEX agent_handle ON agents(handle COLLATE NOCASE);
+      PRAGMA user_version=13; COMMIT;`);
+    return db;
+  }
+  if (version === 12) return addHandles();
   // A private conversation has a single human member and a fixed agent.
   function addAgentChats() {
     db.exec(`BEGIN IMMEDIATE;
@@ -16,7 +26,7 @@ export function openDatabase(path: string) {
         resident TEXT NOT NULL REFERENCES users(id),agent TEXT NOT NULL REFERENCES agents(id),
         UNIQUE(resident,agent)) STRICT;
       PRAGMA user_version=12; COMMIT;`);
-    return db;
+    return addHandles();
   }
   // Keep one immutable conversation per pair and bind each invite to one recipient.
   function addDirectChats() {

@@ -22,6 +22,9 @@ export function Inbox({
 }) {
   const [items, set] = useState<Review[]>();
   const [view, tab] = useState("Pending");
+  const choices = signal.agents.filter((a) => room.agents.includes(a.id));
+  const [selected, select] = useState("");
+  const agent = choices.find((a) => a.id === selected) ?? choices[0];
   const resolved = view === "Resolved";
   const [error, fail] = useState(false);
   const [version, reload] = useState(0);
@@ -61,7 +64,7 @@ export function Inbox({
         </div>
       </header>
       <nav>
-        {(room.agents.includes(signal.agent)
+        {(agent
           ? ["Pending", "Resolved", "Notes"]
           : ["Pending", "Resolved"]
         ).map((name) => (
@@ -76,8 +79,17 @@ export function Inbox({
           </button>
         ))}
       </nav>
-      {view === "Notes" && room.agents.includes(signal.agent) ? (
-        <Notes room={room} agent={signal.agent} refresh={refresh} />
+      {view === "Notes" && agent ? (
+        <>
+          <Notes
+            key={agent.id}
+            room={room}
+            agent={agent}
+            choices={choices}
+            select={select}
+            refresh={refresh}
+          />
+        </>
       ) : (
         <div class="reviews">
           {notice && <div role="status">{notice}</div>}

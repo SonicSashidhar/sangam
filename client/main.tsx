@@ -5,7 +5,6 @@ import { Account, useAccount } from "./account";
 import { render } from "preact";
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
 import {
-  agents as directory,
   demoRoom,
   type Room,
   targets,
@@ -226,7 +225,7 @@ function Chat({
   reload: () => void;
   home: () => void;
 }) {
-  const agents = directory.filter((a) => room.agents.includes(a.id));
+  const agents = room.directory;
   const suffix =
     room.id === demoRoom ? "" : "?room=" + encodeURIComponent(room.id);
   const [settings, manage] = useState(false);
@@ -335,7 +334,7 @@ function Chat({
     }
   }
   const partial = draft.match(/(?:^|\s)(@\w*)$/)?.[1];
-  const addressed = targets(draft).filter((a) => room.agents.includes(a.id));
+  const addressed = targets(draft, agents);
   const multiple = !detail && addressed.length > 1;
   const suggestions =
     partial && !detail && !pending
@@ -567,7 +566,9 @@ function Chat({
                   room.agentChat
                     ? room.agentChat === "society"
                       ? "When is the gym open?"
-                      : "When is the repair desk open?"
+                      : room.agentChat === "maintenance"
+                        ? "When is the repair desk open?"
+                        : "What can you help with?"
                     : room.direct
                       ? "Hello!"
                       : "Hello everyone!",

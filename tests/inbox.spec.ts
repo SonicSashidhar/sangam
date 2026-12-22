@@ -285,3 +285,42 @@ test("maintenance autocomplete, single-agent guard and owner-only updates at 360
     await app.close();
   }
 });
+
+test("create a private agent with a manual handle and add it to a group", async ({
+  page,
+}) => {
+  const app = createApp(":memory:", async (_, agent) => ({
+    action: "ANSWER",
+    reason: "GROUNDED",
+    reply: agent.purpose,
+  }));
+  await app.register(fastifyStatic, { root: resolve("dist") });
+  const url = await app.listen({ host: "127.0.0.1", port: 0 });
+  try {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await login(page, url);
+    await page.getByLabel("Rooms", { exact: true }).click();
+    await page.getByText("My agents").click();
+    await page.getByText("+ New agent").click();
+    await page.getByLabel("Name", { exact: true }).fill("Study Desk");
+    await page.getByLabel("Handle", { exact: true }).fill("StudyDesk");
+    await page.getByLabel("Purpose").fill("Class schedules");
+    await page.getByText("Create agent").click();
+    await expect(page.getByText("@StudyDesk")).toBeVisible();
+    await page.getByLabel("Back to rooms").click();
+    await page.getByText("Gulmohar Heights", { exact: true }).click();
+    await page.getByText("Room info", { exact: true }).click();
+    await page.getByText("Add agent", { exact: true }).click();
+    await expect(page.getByText("Chat with @StudyDesk")).toBeVisible();
+    await page.getByText("Chat with @StudyDesk").click();
+    const input = page.getByLabel("Message", { exact: true });
+    await input.fill("Hello");
+    await input.press("Enter");
+    await expect(page.locator("article.agent")).toContainText(
+      "Class schedules",
+    );
+  } finally {
+    await page.close();
+    await app.close();
+  }
+});

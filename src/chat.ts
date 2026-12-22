@@ -46,12 +46,9 @@ export type Note = {
   expires: number | null;
 };
 
-export const agents = [
-  { id: "society", handle: "@Society", name: "Society Sahayak" },
-  { id: "maintenance", handle: "@Maintenance", name: "Maintenance Helpdesk" },
-] as const;
-export type AgentId = (typeof agents)[number]["id"];
-export type InboxSignal = { count: number; agent: AgentId };
+export type AgentId = string;
+export type AgentSummary = { id: string; handle: string; name: string };
+export type InboxSignal = { count: number; agents: AgentSummary[] };
 
 // Use the same boundaries for routing and removing the addressed handle.
 export function mentionPattern(handle: string) {
@@ -59,7 +56,7 @@ export function mentionPattern(handle: string) {
 }
 
 // Match complete room handles, ignoring emails, unknown names and repeated mentions.
-export function targets(text: string) {
+export function targets(text: string, agents: AgentSummary[]) {
   return agents.filter((a) => mentionPattern(a.handle).test(text));
 }
 
@@ -71,6 +68,7 @@ export type Room = {
   name: string;
   role: "owner" | "member";
   agents: AgentId[];
+  directory: AgentSummary[];
   people: number;
   last: string | null;
 };
@@ -78,5 +76,6 @@ export type Person = { id: string; name: string; role: Room["role"] };
 export type RoomInfo = {
   members: Person[];
   agents: AgentId[];
-  ownAgent?: AgentId;
+  directory: AgentSummary[];
+  ownAgents: AgentSummary[];
 };

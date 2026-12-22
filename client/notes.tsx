@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { agents, type AgentId, type Note, type Room } from "../src/chat";
+import { type AgentSummary, type Note, type Room } from "../src/chat";
 
 const date = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
@@ -10,17 +10,21 @@ const date = new Intl.DateTimeFormat("en-IN", {
 // Manage the current owner's private notes outside the shared chat stream.
 export function Notes({
   agent,
+  choices,
+  select,
   room,
   refresh,
 }: {
-  agent: AgentId;
+  agent: AgentSummary;
+  choices: AgentSummary[];
+  select: (id: string) => void;
   room: Room;
   refresh: () => void;
 }) {
   const [chats, list] = useState<{ id: string; name: string }[]>([]);
   const [id, choose] = useState(room.id);
   useEffect(() => {
-    fetch("/direct/agent")
+    fetch("/direct/agent?agent=" + agent.id)
       .then(async (res) => {
         if (res.ok) list(await res.json());
       })
@@ -29,6 +33,19 @@ export function Notes({
   const selected = chats.find((c) => c.id === id);
   return (
     <div class="reviews">
+      {choices.length > 1 && (
+        <label class="review notes">
+          Agent
+          <select
+            value={agent.id}
+            onChange={(e) => select(e.currentTarget.value)}
+          >
+            {choices.map((a) => (
+              <option value={a.id}>{a.handle}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {!!chats.length && (
         <div class="review notes">
           <label>
@@ -62,7 +79,7 @@ function NoteEditor({
   refresh,
   personal,
 }: {
-  agent: AgentId;
+  agent: AgentSummary;
   room: { id: string; name: string };
   refresh: () => void;
   personal: boolean;
@@ -78,7 +95,7 @@ function NoteEditor({
     fail("");
     try {
       const response = await fetch(
-        path + "?room=" + encodeURIComponent(room.id),
+        path + "?room=" + encodeURIComponent(room.id) + "&agent=" + agent.id,
         options,
       );
       if (response.status === 401) {
@@ -139,7 +156,7 @@ function NoteEditor({
         }}
       >
         <small>{room.name}</small>
-        <h2>Private notes · {agents.find((a) => a.id === agent)?.handle}</h2>
+        <h2>Private notes · {agent.handle}</h2>
         {personal ? (
           <small>
             Only this resident’s private chat with this agent can use these
@@ -170,9 +187,11 @@ function NoteEditor({
             placeholder={
               personal
                 ? "Your documents were received. Inspection is pending."
-                : agent === "maintenance"
+                : agent.id === "maintenance"
                   ? "The repair desk opens at 10 AM today."
-                  : "The clubhouse stays open until 11 PM today."
+                  : agent.id !== "society"
+                    ? "Add a temporary update."
+                    : "The clubhouse stays open until 11 PM today."
             }
           />
         </label>

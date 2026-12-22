@@ -1,3 +1,4 @@
+import { registerAgents, owned, directory } from "./agents.ts";
 import { failure, type deepseek, type Outcome } from "./society.ts";
 import { registerRooms } from "./rooms.ts";
 import { openDatabase } from "./database.ts";
@@ -8,7 +9,7 @@ import {
   demoRoom,
   targets,
   mentionPattern,
-  agents,
+  type AgentSummary,
   limit,
   type Message,
   type Note,
@@ -72,6 +73,7 @@ export function createApp(
     },
   );
   // Revoke every live connection for a removed member before another message can be sent.
+  registerAgents(app, db);
   const rooms = registerRooms(app, db, (room) => {
     for (const [stream, meta] of streams) {
       if (meta.room !== room) continue;
@@ -93,7 +95,7 @@ export function createApp(
       req.routeOptions.url?.startsWith("/notes") && rooms.agentChat(room);
     if (
       privateNotes
-        ? store.ownedBy(req.account!.id) !== privateNotes
+        ? !owned(db, req.account!.id).some((a) => a.id === privateNotes)
         : !rooms.role(room, req.account!.id)
     )
       return reply.code(403).send();
@@ -102,7 +104,7 @@ export function createApp(
 
   // Count only pending requests owned by this agent owner.
   function inboxEvent(owner: string) {
-    const row = { ...store.pending(owner), agent: store.ownedBy(owner) };
+    const row = { ...store.pending(owner), agents: owned(db, owner) };
     return "event: inbox\ndata: " + JSON.stringify(row) + "\n\n";
   }
   // Signal a changed inbox without putting summaries or drafts on the shared stream.
@@ -113,15 +115,18 @@ export function createApp(
       if (meta.user === owner && meta.expires > Date.now()) stream.write(event);
   }
   // Limit note management to the owned agent in this group or private conversation.
-  function noteAgent(room: string, user: string) {
-    const id = store.ownedBy(user);
-    return id && (rooms.agentChat(room) === id || rooms.hasAgent(room, id))
-      ? id
-      : undefined;
+  function noteAgent(room: string, user: string, query: unknown) {
+    const selected = (query as { agent?: string }).agent;
+    const choices = owned(db, user).filter(
+      (a) =>
+        (!selected || a.id === selected) &&
+        (rooms.agentChat(room) === a.id || rooms.hasAgent(room, a.id)),
+    );
+    return choices.length === 1 ? choices[0].id : undefined;
   }
   // Keep note content out of chat, snapshots and public event streams.
   app.get("/notes", async (req, reply) => {
-    const agentId = noteAgent(req.room, req.account!.id);
+    const agentId = noteAgent(req.room, req.account!.id, req.query);
     if (!agentId) return reply.code(403).send();
     return store.notes(agentId, req.room);
   });
@@ -129,7 +134,7 @@ export function createApp(
   app.post<{ Body: Pick<Note, "scope" | "text" | "expires"> }>(
     "/notes",
     async (req, reply) => {
-      const agentId = noteAgent(req.room, req.account!.id);
+      const agentId = noteAgent(req.room, req.account!.id, req.query);
       if (!agentId) return reply.code(403).send();
       const body = req.body;
       if (
@@ -158,7 +163,7 @@ export function createApp(
   );
   // Return the updated list so the owner can see the remaining overrides.
   app.delete<{ Params: { id: string } }>("/notes/:id", async (req, reply) => {
-    const agentId = noteAgent(req.room, req.account!.id);
+    const agentId = noteAgent(req.room, req.account!.id, req.query);
     if (!agentId) return reply.code(403).send();
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send();
@@ -200,7 +205,7 @@ export function createApp(
   );
   const active = new Set<string>();
   // Run a mention within concurrency limits and publish the saved outcome.
-  async function respond(m: Message, target: (typeof agents)[number]) {
+  async function respond(m: Message, target: AgentSummary) {
     let result: Outcome = failure("NO_KEY");
     const question = m.text.replace(mentionPattern(target.handle), " ").trim();
     const slot = m.room + ":" + m.sender + ":" + target.id;
@@ -211,7 +216,9 @@ export function createApp(
         reply:
           target.id === "maintenance"
             ? "Ask me about the repair desk, lift faults or leaks."
-            : "Ask me about the gym, clubhouse or visitor parking.",
+            : target.id !== "society"
+              ? store.agent(target.id, m.room).purpose
+              : "Ask me about the gym, clubhouse or visitor parking.",
       };
     else if (ask && active.size < 4 && !active.has(slot)) {
       active.add(slot);
@@ -331,8 +338,10 @@ export function createApp(
       const addressed = body.detailFor
         ? []
         : direct
-          ? agents.filter((a) => a.id === direct)
-          : targets(body.text).filter((a) => rooms.hasAgent(room, a.id));
+          ? (db
+              .prepare("SELECT id,name,handle FROM agents WHERE id=?")
+              .all(direct) as AgentSummary[])
+          : targets(body.text, directory(db, room));
       if (addressed.length > 1)
         return reply.code(400).send({ error: "Mention one agent at a time." });
       const target = addressed[0];

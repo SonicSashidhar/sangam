@@ -1,25 +1,31 @@
+import { MyAgents } from "./agents";
 import { useState, useEffect } from "preact/hooks";
 import { ExternalInvite, submit } from "./invites";
-import { agents, type Room, type RoomInfo, type User } from "../src/chat";
+import {
+  type AgentSummary,
+  type Room,
+  type RoomInfo,
+  type User,
+} from "../src/chat";
 
 // Start a private conversation with an agent available in a shared group.
 export function AgentButtons({
-  ids,
+  agents,
   open,
 }: {
-  ids: string[];
+  agents: AgentSummary[];
   open: (id: string) => void;
 }) {
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
-  if (!ids.length) return null;
+  if (!agents.length) return null;
   return (
     <div class="review">
       <strong>Message an agent</strong>
       <small>Private chat · No @mention needed</small>
       <div class="reviewActions">
         {agents
-          .filter((a) => ids.includes(a.id))
+          .filter((a, i) => agents.findIndex((b) => b.id === a.id) === i)
           .map((a) => (
             <button
               key={a.id}
@@ -59,9 +65,19 @@ export function RoomList({
   me: User;
 }) {
   const [creating, create] = useState<"group" | "dm" | null>(null);
+  const [manage, show] = useState(false);
   const dm = creating === "dm";
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
+  if (manage)
+    return (
+      <MyAgents
+        back={() => {
+          show(false);
+          refresh();
+        }}
+      />
+    );
   return (
     <main class="inbox rooms">
       <header>
@@ -93,8 +109,12 @@ export function RoomList({
         <button onClick={refresh}>Refresh</button>
       </nav>
       <div class="reviews">
+        {!creating && <button onClick={() => show(true)}>My agents</button>}
         {dm && (
-          <AgentButtons ids={rooms.flatMap((r) => r.agents)} open={open} />
+          <AgentButtons
+            agents={rooms.flatMap((r) => r.directory)}
+            open={open}
+          />
         )}
         {creating && (
           <form
@@ -267,7 +287,7 @@ export function RoomSettings({
       )}
       <div class="reviews">
         {room.agents.length > 0 && (
-          <AgentButtons ids={room.agents} open={open} />
+          <AgentButtons agents={room.directory} open={open} />
         )}
         {owner && (
           <div class="review notes">
@@ -372,9 +392,13 @@ export function RoomSettings({
             <h3>Agents · {info.agents.length}</h3>
             <div class="review">
               {!info.agents.length && <small>No agents in this room.</small>}
-              {agents.map((a) => {
+              {[
+                ...info.directory,
+                ...info.ownAgents.filter((a) => !info.agents.includes(a.id)),
+              ].map((a) => {
                 const present = info.agents.includes(a.id);
-                const manage = owner && info.ownAgent === a.id;
+                const manage =
+                  owner && info.ownAgents.some((b) => b.id === a.id);
                 if (!present && !manage) return null;
                 return (
                   <div class="person" key={a.id}>
@@ -404,7 +428,7 @@ export function RoomSettings({
                   </div>
                 );
               })}
-              {owner && !info.ownAgent && (
+              {owner && !info.ownAgents.length && (
                 <small>
                   Each owner can add their own agent. Promote its owner to bring
                   another agent here.

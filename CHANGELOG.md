@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.11.0 — Create agents
+
+- Create private agents with permanent manual handles. Group mentions, suggestions and DMs use the room’s agents.
+- Select the correct agent when writing notes for multiple agents in one room.
+
 ## v0.10.2 — Private agent conversations
 
 - Open a private agent chat from New DM or Room info. No mention is required.

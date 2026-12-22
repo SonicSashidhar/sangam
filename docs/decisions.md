@@ -139,3 +139,7 @@ Send group snippets as untrusted data alongside the current user question. Valid
 One resident and one agent identify a single private thread. Store the resident as its only human member. Use the stored agent ID for every question. Require a current shared group for new sends and keep history readable after access ends. Agent chats have no group agent memberships, so they cannot qualify themselves for continued access or supply shared discussion.
 
 Use the existing conversation note scope for personal notes. Its room ID belongs to exactly one resident and agent. Agent-wide notes still apply. Owners see display names and a short reference for matching conversations, plus questions, context summaries, follow-ups and drafts for escalations. The server checks note management and review permissions separately from transcript access.
+
+## v0.11.0 — Manual handles and ownership
+
+A case-insensitive SQLite unique index reserves each handle. The lowercase handle without @ doubles as the stable ID, preserving existing references. Owners choose when to add an agent to a group they own. Only public identities travel in group directories. Notes require an explicit agent when more than one belongs to the owner in that room.

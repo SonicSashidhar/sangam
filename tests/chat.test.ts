@@ -5,6 +5,7 @@ import { openDatabase } from "../src/database.ts";
 import { openMessages } from "../src/messages.ts";
 import { detect } from "../src/language.ts";
 import { seedDemo } from "../src/demo.ts";
+import { seedVideo } from "../src/demo-video.ts";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2538,6 +2539,8 @@ test("demo data loads once and works through the normal API", async (t) => {
   const db = openDatabase(file);
   assert.equal(seedDemo(db), true);
   assert.equal(seedDemo(db), false);
+  assert.equal(seedVideo(db), true);
+  assert.equal(seedVideo(db), false);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   db.exec("UPDATE escalations SET due_at=1 WHERE due_at IS NOT NULL");
   db.close();
@@ -2569,4 +2572,14 @@ test("demo data loads once and works through the normal API", async (t) => {
     cookies: await login(app, "9000000011"),
   });
   assert.equal(notes.json().length, 2);
+  // The demo video's group opens for Nita, with all three requests closed in Priya's inbox.
+  assert.deepEqual(await reviews("9000000001"), ["CLOSED", "CLOSED", "CLOSED"]);
+  const chat = await app.inject({
+    url: "/messages?room=video-garden-room",
+    cookies: await login(app, "9000000077"),
+  });
+  assert.equal(
+    chat.json().at(-1).text,
+    "The Saturday clubhouse booking is approved from 5 to 8 PM.",
+  );
 });

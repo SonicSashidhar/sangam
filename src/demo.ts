@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { openDatabase } from "./database.ts";
+import { seedVideo } from "./demo-video.ts";
 import type { Language } from "./language.ts";
 
 const minute = 60_000;
@@ -519,12 +520,17 @@ export function seedDemo(db: DatabaseSync, now = Date.now()) {
 if (process.argv[1]?.endsWith("demo.ts")) {
   if (existsSync(".env")) process.loadEnvFile();
   const db = openDatabase(process.env.SANGAM_DB || "data/sangam.sqlite");
-  const added = seedDemo(db);
+  const added = [seedVideo(db), seedDemo(db)].includes(true);
+  const accounts = db
+    .prepare(
+      `SELECT phone,name FROM users WHERE id IN ('demo-1','demo-2','demo-maintenance','video-nita') OR id LIKE 'seed-%' ORDER BY phone`,
+    )
+    .all();
   db.close();
   console.log(
     added
       ? "Demo data added. Sign in with the code 123456:"
       : "Demo data is already loaded. Sign in with the code 123456:",
   );
-  for (const [, phone, name] of users) console.log(` ${phone}  ${name}`);
+  for (const { phone, name } of accounts) console.log(` ${phone}  ${name}`);
 }

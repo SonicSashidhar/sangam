@@ -235,7 +235,7 @@ A note targets an agent, a group or one person. A personal note stores the resid
 
 ## v0.14.0 — Takeover as a state
 
-Takeover used to live in its own table beside an `OPEN` escalation, so two records described who was handling a request. It is now `TAKEN_OVER` on the escalation, and routing reads that state. `audit_events` accepts several rows per escalation, with a unique index that still allows only one final decision. An owner can also step into a group conversation the agent never escalated. That creates an escalation directly in `TAKEN_OVER`, which closes on hand-back because nothing is waiting for approval. Agent DMs still allow takeover only from an escalation, because owners cannot read the rest of a DM.
+Takeover used to live in its own table beside an `OPEN` escalation, so two records described who was handling a request. It is now `TAKEN_OVER` on the escalation, and routing reads that state. `audit_events` accepts several rows per escalation, with a unique index that still allows only one final decision. At first an owner could also step into a group conversation the agent never escalated. v0.15 removed that: takeover now always starts from an escalation. Handing back closes the request if the owner has replied, and otherwise returns it to pending. This replaced a separate **Send & finish** button. The cost is that asking a question and then handing back also closes the request.
 
 ## v0.14.0 — A shorter system prompt
 

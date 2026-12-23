@@ -236,7 +236,7 @@ export function createApp(
     if (!store.ownedBy(owner)) return reply.code(403).send();
     return store.inbox(owner);
   });
-  // Let the owner join a live group conversation from any reply by their agent.
+  // Let the owner take over an escalated request from the group chat.
   app.post<{ Body: { message: number } }>(
     "/escalations",
     async (req, reply) => {

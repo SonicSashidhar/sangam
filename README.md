@@ -148,18 +148,18 @@ Only the owner can manage notes. DeepSeek receives the text, and public answers 
 ## Review a request
 
 1. Sign in as Rahul in one browser profile and Priya in another. Rahul sends `@Society Can I book the clubhouse on Saturday?`. A holding message appears under his question.
-2. Rahul can choose **Add details** on the pending message to attach a time slot. These follow-ups are public in the group. Ordinary mentions still work independently.
+2. Rahul can choose **Reply** on the pending message to add a time slot. These replies are public in the group. Ordinary mentions still work independently.
 3. Priya opens **Inbox** in the group header. The pending count updates live. Only the agent owner can fetch the question, context summary, suggested response and follow-ups together in the inbox.
 4. **Approve** sends the stored suggestion. Edit the suggestion directly to change the button to **Approve & send**. Both display the agent and the approving human. **Reply** starts blank and sends as the owner. For approval requests, **Decline** opens an editable rejection. **Decline & send** closes the request and identifies who declined it. All actions publish the exact selected text without another model call.
 5. The response quotes the original question. Priya can check **Resolved** for the decision. A second attempt gets HTTP 409. The demo records an approval message only and has no reservation calendar.
 
 ### Human takeover
 
-Choose **Take over** on a pending review, or under your agent's latest reply to someone in a group. The agent goes quiet for that person only. In **Active**, send as yourself. The group sees who joined. The requester can mention that agent or use **Add details** on that request. In an agent DM the banner indicates when new messages go to the owner. Earlier unrelated DM history stays private. Each requester, agent and chat has its own hand-back. A takeover survives restarts until the owner ends it.
+Choose **Take over** on a pending review in the inbox, or on the waiting message in the group. Only requests the agent escalated can be taken over. The agent goes quiet for that person only. In **Active**, send as yourself. The group sees who joined. The requester can mention that agent or use **Reply** on that request. In an agent DM the banner indicates when new messages go to the owner. Earlier unrelated DM history stays private. Each requester, agent and chat has its own hand-back. A takeover survives restarts until the owner ends it.
 
-**Hand back to AI** leaves a request the agent escalated pending. If you stepped in yourself, it closes the review. **Send & finish** publishes a final human reply, closes the review and resumes AI. Neither creates a booking. The next model turn includes up to five attached human messages per recent request, each capped at 400 characters. The original draft stays fixed. Check it against new details before approval.
+**Hand back to AI** closes the request if you replied, or returns it to pending if you didn't. It doesn't create a booking. The next model turn includes up to five attached human messages per recent request, each capped at 400 characters. The original draft stays fixed. If the resident adds details later, the card says so above the suggested reply.
 
-Use the review’s current `revision` with each command. A stale version returns 412. Takeover uses `JOIN`, `SAY` with a reply, `BACK` or `REPLY` to finish. In a private agent chat the client echoes the current `live` event value to prevent delivery to a different handler during a transition.
+Use the review’s current `revision` with each command. A stale version returns 412. Takeover uses `JOIN`, `SAY` with a reply, and `BACK` to finish. In a private agent chat the client echoes the current `live` event value to prevent delivery to a different handler during a transition.
 
 The API exposes authenticated GET `/escalations` and POST `/escalations/:id/resolve`. Send `{"action":"APPROVE"}` or `{"action":"EDIT","reply":"..."}` or `{"action":"REPLY","reply":"..."}`. Use `{"action":"DECLINE","reply":"..."}` only for approval requests. Residents get HTTP 403. An owner receives HTTP 404 for another owner’s review ID. Only the owner receives the pending count through SSE.
 
@@ -170,10 +170,9 @@ stateDiagram-v2
     TIMED_OUT --> TAKEN_OVER: Owner takes over
     TIMED_OUT --> ANSWERED: Late reply still works
     OPEN --> TAKEN_OVER: Owner takes over
-    TAKEN_OVER --> OPEN: Hand back, answer still needed
-    TAKEN_OVER --> CLOSED: Hand back, owner had stepped in
+    TAKEN_OVER --> OPEN: Hand back without a reply
+    TAKEN_OVER --> CLOSED: Hand back after replying
     OPEN --> ANSWERED: Owner approves, declines, edits or replies
-    TAKEN_OVER --> ANSWERED: Send & finish
     ANSWERED --> CLOSED: Publish and audit in one transaction
 ```
 

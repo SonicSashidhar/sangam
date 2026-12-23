@@ -59,29 +59,30 @@ test("agent DM uses personal notes and returns reviews only to the resident", as
     await expect(page.getByText(/Private DM · Society/)).toBeVisible();
     await page.getByText("Take over", { exact: true }).click();
     await expect(resident.getByText(/Owner assisting/)).toBeVisible();
-    await page
-      .getByLabel("Reply as yourself")
-      .fill("Please specify the floor.");
+    await page.getByLabel("Reply to Rahul").fill("Please specify the floor.");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(resident.locator("article").last()).toContainText(
       "Please specify",
     );
     await input.fill("Third floor");
     await input.press("Enter");
-    await expect(page.getByText(/Resident: Third floor/)).toBeVisible();
+    await expect(page.getByText(/Rahul Third floor/)).toBeVisible();
     await page.screenshot({ path: "test-results/takeover.png" });
     await page.getByText("Hand back to AI").click();
     await expect(resident.getByText(/Owner assisting/)).toHaveCount(0);
-    await page.getByRole("checkbox").check();
-    await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(resident.getByText(/Approved by Priya/)).toBeVisible();
+    // The owner replied, so handing back closes the request for both people.
+    await expect(page.getByText(/Request closed/)).toBeVisible();
+    await expect(resident.getByText("Waiting for the owner")).toHaveCount(0);
+    await expect(
+      resident.getByRole("button", { name: "Reply", exact: true }),
+    ).toHaveCount(0);
     await resident.screenshot({ path: "test-results/agent-dm.png" });
     await page.getByLabel("Back to chat").click();
     await expect(page.locator("article")).toHaveCount(0);
     await resident.getByLabel("Chats", { exact: true }).click();
     await resident.getByText("New chat", { exact: true }).click();
     await resident.getByText("Chat with @Society", { exact: true }).click();
-    await expect(resident.getByText(/Approved by Priya/)).toBeVisible();
+    await expect(resident.getByText(/Priya handed Rahul back/)).toBeVisible();
     expect(
       await resident.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(360);
@@ -124,11 +125,13 @@ test("resident and owner see the full review loop at 360px", async ({
       await expect(page.getByText(/Rahul would like/)).toBeVisible();
       await expect(resident.getByText(/Rahul would like/)).toHaveCount(0);
       if (action === "Approve & send") {
-        await resident.getByText("Add details").click();
+        await resident.getByRole("button", { name: "Reply" }).click();
         await resident.getByRole("textbox").fill("From 5 to 8 PM");
         await resident.getByRole("button", { name: "Send" }).click();
         await expect(page.getByText(/From 5 to 8 PM/)).toBeVisible();
-        await page.getByRole("checkbox").check();
+        await expect(
+          page.getByText(/Rahul added details after this was written/),
+        ).toBeVisible();
         await page.screenshot({ path: "test-results/inbox.png" });
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
@@ -438,16 +441,26 @@ test("owner tests and shares an unpublished agent with a private DM at 360px", a
   }
 });
 
-test("owner takes over an answered chat and adds a note for one person at 360px", async ({
+test("owner takes over an escalated request and adds a note for one person at 360px", async ({
   page,
   browser,
 }) => {
   let calls = 0;
-  const app = createApp(":memory:", async (_messages, agent) => ({
-    action: "ANSWER",
-    reason: "GROUNDED",
-    reply: agent.notes[0]?.text ?? "Reply " + ++calls,
-  }));
+  const app = createApp(":memory:", async (_messages, agent) =>
+    ++calls === 2
+      ? {
+          action: "ESCALATE",
+          reason: "APPROVAL_REQUIRED",
+          reply: "Reply 2",
+          summary: "Rahul wants the hall.",
+          draft: "The hall is yours.",
+        }
+      : {
+          action: "ANSWER",
+          reason: "GROUNDED",
+          reply: agent.notes[0]?.text ?? "Reply " + calls,
+        },
+  );
   await app.register(fastifyStatic, { root: resolve("dist") });
   const url = await app.listen({ host: "127.0.0.1", port: 0 });
   const resident = await browser.newPage({
@@ -464,32 +477,49 @@ test("owner takes over an answered chat and adds a note for one person at 360px"
     await ask("@Society First?");
     await ask("@Society Second?");
     await expect(page.getByText("Reply 2")).toBeVisible();
-    // Only the newest reply offers takeover, and only to the agent owner.
+    // Only the escalated request offers takeover, and only to the agent owner.
     await expect(page.getByRole("button", { name: "Take over" })).toHaveCount(
       1,
     );
     await expect(
       resident.getByRole("button", { name: "Take over" }),
     ).toHaveCount(0);
+    await expect(
+      page
+        .locator("article", { hasText: "Reply 2" })
+        .getByRole("button", { name: "Take over" }),
+    ).toBeVisible();
     await page.screenshot({ path: "test-results/takeover-chat.png" });
     await page.getByRole("button", { name: "Take over" }).click();
-    await expect(page.getByText("You stepped in")).toBeVisible();
+    await expect(page.getByText("Rahul wants the hall.")).toBeVisible();
     await expect(
       resident.getByText(/Priya is now assisting Rahul/),
     ).toBeVisible();
+    // Handing back without a reply keeps the request pending, so it can be taken over again.
+    await page.getByRole("button", { name: "Hand back to AI" }).click();
+    await expect(page.getByText(/still needs your answer/)).toBeVisible();
+    await page.getByRole("button", { name: "Back to chat" }).click();
+    await page.getByRole("button", { name: "Take over" }).click();
     await ask("@Society Still there?");
     await expect(page.getByText(/Still there/)).toBeVisible();
     expect(calls).toBe(2);
-    await page.getByLabel("Reply as yourself").fill("Yes, I am here.");
+    await page.getByLabel("Reply to Rahul").fill("Yes, I am here.");
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(resident.getByText("Yes, I am here.")).toBeVisible();
+    // The resident answers that message, and it reaches the open card.
+    await resident.getByRole("button", { name: "Reply" }).last().click();
+    await expect(resident.locator(".attach")).toContainText("Yes, I am here.");
+    await resident.screenshot({ path: "test-results/reply.png" });
+    await resident.getByRole("textbox").fill("Great, 5 PM.");
+    await resident.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText("Great, 5 PM.")).toBeVisible();
+    await page.screenshot({ path: "test-results/takeover-card.png" });
     await page.getByRole("button", { name: "Hand back to AI" }).click();
     await expect(
       resident.getByText(/Priya handed Rahul back to @Society/),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Resolved" }).click();
-    await expect(page.getByText(/Handed back by Priya/)).toBeVisible();
-    await expect(page.getByText(/Priya took over/)).toBeVisible();
+    ).toHaveCount(2);
+    await expect(page.getByText(/Priya handed back to AI/)).toHaveCount(2);
+    await expect(page.getByText(/Priya took over/)).toHaveCount(2);
     await page.screenshot({ path: "test-results/takeover-history.png" });
     await page.getByRole("button", { name: "Notes" }).click();
     await page.getByLabel("Applies to").selectOption("user:demo-2");

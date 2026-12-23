@@ -316,7 +316,9 @@ function Chat({
           ? prev
           : [
               ...prev.map((x) =>
-                m.reviewer && x.waiting && x.replyTo === m.replyTo
+                (m.reviewer || (m.event === "BACK" && !m.waiting)) &&
+                x.waiting &&
+                x.replyTo === m.replyTo
                   ? { ...x, waiting: null }
                   : x,
               ),
@@ -453,21 +455,28 @@ function Chat({
       fail(true);
     }
   }
-  // Offer takeover on the newest reply to each resident from an agent this account owns.
-  const latest = new Map<string, number>();
-  if (!room.direct && !room.agentChat)
-    for (const m of messages) {
-      const asked = messages.find((q) => q.seq === m.replyTo);
-      if (!asked) continue;
-      if (m.agent && signal?.agents.some((a) => a.id === m.agent))
-        latest.set(asked.sender + " " + m.agent, m.reviewer ? 0 : m.seq);
-      // A marker carries only the original question, so match it to that question's reply.
-      if (m.event === "JOIN")
-        for (const [slot, seq] of latest)
-          if (messages.some((r) => r.seq === seq && r.replyTo === m.replyTo))
-            latest.set(slot, 0);
-    }
-  const takeable = new Set(latest.values());
+  // Offer takeover only on escalated requests nobody is handling, to the agent's owner.
+  const joined = new Set<number>();
+  for (const m of messages) {
+    if (m.event === "JOIN") joined.add(m.replyTo!);
+    if (m.event === "BACK") joined.delete(m.replyTo!);
+  }
+  const escalated = room.agentChat
+    ? []
+    : messages.filter(
+        (m) => m.waiting && signal?.agents.some((a) => a.id === m.agent),
+      );
+  // An owner handles one request at a time for each resident and agent.
+  const assisted = new Set(
+    escalated
+      .filter((m) => joined.has(m.replyTo!))
+      .map((m) => m.waiting + " " + m.agent),
+  );
+  const takeable = new Set(
+    escalated
+      .filter((m) => !assisted.has(m.waiting + " " + m.agent))
+      .map((m) => m.seq),
+  );
   // Pause the agent for one resident and open the conversation in the inbox.
   async function takeOver(message: number) {
     reportInvite("");
@@ -669,9 +678,9 @@ function Chat({
                       <AgentChatButton id={m.shareAgent} open={open} />
                     </div>
                   )}
-                  {m.waiting && (m.event !== "SAY" || me.id === m.waiting) && (
+                  {m.waiting && (m.agent || me.id === m.waiting) && (
                     <div class="waiting">
-                      {m.event === "SAY"
+                      {!m.agent
                         ? ""
                         : signal?.agents.some((a) => a.id === m.agent)
                           ? "Waiting for you "
@@ -685,9 +694,7 @@ function Chat({
                             input.current?.focus();
                           }}
                         >
-                          {m.event === "SAY"
-                            ? "Reply to " + m.name
-                            : "Add details"}
+                          Reply
                         </button>
                       )}
                       {takeable.has(m.seq) && (
@@ -705,14 +712,6 @@ function Chat({
                           ? "✓ Approved by " + m.reviewer
                           : "✓ Human admin reply"}
                     </div>
-                  )}
-                  {takeable.has(m.seq) && !m.waiting && (
-                    <button
-                      class="takeOver"
-                      onClick={() => takeOver(m.replyTo!)}
-                    >
-                      Take over
-                    </button>
                   )}
                   <time>{format.format(m.time)}</time>
                 </article>
@@ -756,9 +755,16 @@ function Chat({
         )}
         {detail && (
           <div class="attach">
-            <span>Adding to {detail.quote}</span>
-            <button disabled={!!pending} onClick={() => attach(null)}>
-              Cancel
+            <div class="quote">
+              <b>{detail.agent ? "Your request" : detail.name}</b>
+              {detail.agent ? detail.quote : detail.text}
+            </div>
+            <button
+              aria-label="Cancel reply"
+              disabled={!!pending}
+              onClick={() => attach(null)}
+            >
+              ✕
             </button>
           </div>
         )}
@@ -798,11 +804,7 @@ function Chat({
             aria-label="Message"
             maxLength={limit}
             placeholder={
-              detail
-                ? "Add details to this request"
-                : agents.length
-                  ? "Message or @agent"
-                  : "Message"
+              detail ? "Reply" : agents.length ? "Message or @agent" : "Message"
             }
             value={draft}
             readOnly={!!pending}

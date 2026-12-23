@@ -42,7 +42,7 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
  (SELECT name FROM users WHERE users.id=messages.reviewed_by) AS reviewer,
  EXISTS(SELECT 1 FROM escalations e JOIN audit_events v ON v.escalation_id=e.id WHERE e.resolution_id=messages.seq AND v.action='DECLINE') AS declined,
  (SELECT substr(q.text,1,140) FROM messages q WHERE q.seq=messages.reply_to) AS quote,
- (SELECT q.sender FROM agent_runs r JOIN escalations e ON e.run_id=r.id JOIN messages q ON q.seq=r.trigger_message_id WHERE (r.response_message_id=messages.seq OR (r.trigger_message_id=messages.reply_to AND EXISTS(SELECT 1 FROM takeover_events WHERE message=messages.seq AND kind='SAY'))) AND e.status IN ('OPEN','TIMED_OUT','TAKEN_OVER')) AS waiting,
+ (SELECT q.sender FROM agent_runs r JOIN escalations e ON e.run_id=r.id JOIN messages q ON q.seq=r.trigger_message_id WHERE (r.response_message_id=messages.seq OR (r.trigger_message_id=messages.reply_to AND EXISTS(SELECT 1 FROM takeover_events WHERE message=messages.seq AND kind IN ('SAY','BACK')))) AND e.status IN ('OPEN','TIMED_OUT','TAKEN_OVER')) AS waiting,
  coalesce((SELECT name FROM users WHERE users.id=messages.sender),(SELECT name FROM agents WHERE agents.id=messages.agent)) AS name`;
   const insert =
     db.prepare(`INSERT INTO messages(room,sender,id,text,time,reply_to)
@@ -172,7 +172,7 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
   // Escalation state machine. Callers run it inside a transaction.
   // OPEN -> TIMED_OUT when the owner is late. Every command still works from there.
   // OPEN or TIMED_OUT -> TAKEN_OVER -> OPEN (hand back) or CLOSED.
-  // OPEN, TIMED_OUT or TAKEN_OVER -> ANSWERED -> CLOSED.
+  // OPEN or TIMED_OUT -> ANSWERED -> CLOSED.
   function apply(id: number, owner: string, body: ReviewCommand) {
     const row = db
       .prepare(
@@ -249,8 +249,13 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
     }
     if (body.action === "BACK") {
       if (!active) return 409;
-      // A review the agent asked for still needs an answer. One the owner started does not.
-      if (row.decision === "ESCALATE") move("OPEN");
+      // Handing back finishes the request once the owner has replied. Otherwise it still needs an answer.
+      const replied = db
+        .prepare(
+          "SELECT 1 FROM messages m JOIN takeover_events t ON t.message=m.seq WHERE m.reply_to=? AND t.kind='SAY'",
+        )
+        .get(trigger);
+      if (row.decision === "ESCALATE" && !replied) move("OPEN");
       else {
         move("CLOSED");
         db.prepare("UPDATE agent_runs SET status=? WHERE id=?").run(
@@ -261,7 +266,7 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
       return [release()];
     }
     if (body.action === "SAY") return active ? [event("SAY", body.reply)] : 409;
-    if (active && body.action !== "REPLY") return 409;
+    if (active) return 409;
     if (body.action === "DECLINE" && row.reason !== "APPROVAL_REQUIRED")
       return 400;
     const text =
@@ -295,7 +300,7 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
       row.run_id,
     );
     const final = bySeq.get(seq) as Message;
-    return active ? [final, release()] : [final];
+    return [final];
   }
   return {
     notes,
@@ -359,13 +364,13 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
       return db
         .prepare(
           `SELECT CASE WHEN c.room IS NULL THEN (SELECT name FROM rooms WHERE id=q.room) ELSE 'Private DM' END AS roomName,
-      substr(c.room,1,8) AS chatRef,e.id, e.status,e.created_at AS created, a.name AS agent,u.name AS requester,
+      substr(c.room,1,8) AS chatRef,e.id, e.status,e.created_at AS created, a.name AS agent,a.handle,u.name AS requester,
       q.text AS question,r.reason,r.summary,r.suggested_reply AS draft, v.sent_text AS sent, v.action, admin.name AS actor,
       (SELECT json_group_array(json_object('actor',p.name,'action',h.action,'time',h.created_at) ORDER BY h.id)
        FROM audit_events h JOIN users p ON p.id=h.actor WHERE h.escalation_id=e.id) AS history,
       coalesce((SELECT max(seq) FROM messages WHERE reply_to=q.seq AND sender IS NOT NULL),0) AS revision,
-      (SELECT json_group_array(CASE WHEN t.kind='SAY' THEN 'Owner: '||d.text WHEN t.kind IS NULL THEN 'Resident: '||d.text ELSE d.text END ORDER BY d.seq)
-       FROM messages d LEFT JOIN takeover_events t ON t.message=d.seq WHERE d.reply_to=q.seq AND d.reviewed_by IS NULL AND d.sender IS NOT NULL) AS details
+      (SELECT json_group_array(json_object('name',s.name,'text',d.text,'resident',json(iif(t.kind IS NULL,'true','false'))) ORDER BY d.seq)
+       FROM messages d JOIN users s ON s.id=d.sender LEFT JOIN takeover_events t ON t.message=d.seq WHERE d.reply_to=q.seq AND d.reviewed_by IS NULL AND (t.kind IS NULL OR t.kind='SAY')) AS details
       FROM escalations e JOIN agent_runs r ON r.id=e.run_id JOIN agents a ON a.id=r.agent_id
       JOIN messages q ON q.seq=r.trigger_message_id JOIN users u ON u.id=q.sender
       LEFT JOIN audit_events v ON v.escalation_id=e.id AND v.action NOT IN ('JOIN','BACK') LEFT JOIN users admin ON admin.id=v.actor
@@ -386,29 +391,19 @@ export function openMessages(db: DatabaseSync, timeout = 15 * 60_000) {
     resolve(id: number, owner: string, body: ReviewCommand) {
       return transaction(() => apply(id, owner, body));
     },
-    // Step into a group conversation the agent is handling, even if it never asked for help.
+    // Take over an escalated request from the group chat, found by the resident's question.
     takeOver(trigger: number, owner: string) {
       return transaction(() => {
-        const run = db
+        const row = db
           .prepare(
-            `SELECT r.id,r.agent_id,q.room,q.sender,e.id AS escalation FROM agent_runs r
+            `SELECT e.id,q.room,q.sender,r.agent_id FROM escalations e JOIN agent_runs r ON r.id=e.run_id
           JOIN messages q ON q.seq=r.trigger_message_id JOIN agents a ON a.id=r.agent_id
-          JOIN room_agents ra ON ra.room=q.room AND ra.agent=a.id
-          JOIN memberships m ON m.room=q.room AND m.user=a.owner AND m.role='owner'
-          LEFT JOIN escalations e ON e.run_id=r.id WHERE q.seq=? AND a.owner=?`,
+          JOIN room_agents ra ON ra.room=q.room AND ra.agent=a.id WHERE q.seq=? AND a.owner=?`,
           )
           .get(trigger, owner);
-        if (!run) return 404;
-        if (busy(run.room, run.sender, run.agent_id)) return 409;
-        if (run.escalation)
-          return apply(Number(run.escalation), owner, { action: "JOIN" });
-        db.prepare(
-          "UPDATE agent_runs SET status='WAITING_FOR_ADMIN' WHERE id=?",
-        ).run(run.id);
-        const { lastInsertRowid } = db
-          .prepare("INSERT INTO escalations(run_id,created_at) VALUES(?,?)")
-          .run(run.id, Date.now());
-        return apply(Number(lastInsertRowid), owner, { action: "JOIN" });
+        if (!row) return 404;
+        if (busy(row.room, row.sender, row.agent_id)) return 409;
+        return apply(Number(row.id), owner, { action: "JOIN" });
       });
     },
     // Save a new human message and start its agent run in the same transaction.

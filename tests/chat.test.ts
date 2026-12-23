@@ -841,7 +841,9 @@ test("route one mention, keep notes, human replies, review permissions and usage
   assert.equal(society[0].draft, "draft society");
   assert.equal(maintenance.length, 1);
   assert.equal(maintenance[0].draft, "draft maintenance");
-  assert.deepEqual(maintenance[0].details, ["Resident: @Society Tower B"]);
+  assert.deepEqual(maintenance[0].details, [
+    { name: "Rahul", text: "@Society Tower B", resident: true },
+  ]);
   const url = "/escalations/" + maintenance[0].id + "/resolve";
   assert.equal((await post(priya, url, { action: "APPROVE" })).statusCode, 404);
   assert.equal(
@@ -1891,14 +1893,23 @@ test("independent takeovers survive restart, isolate mentions and resume with li
   assert.match(calls[2], /5 PM/);
   assert.doesNotMatch(calls[2], /still here|unrelated group/);
   assert.equal((await command(2, "BACK", joined.seq)).statusCode, 412);
-  const [latest] = (await app.inject({ url: "/escalations", cookies: owner }))
-    .json()
-    .filter((r: { id: number }) => r.id === 2);
-  assert.equal((await command(2, "REPLY", latest.revision)).statusCode, 200);
+  // Read the current review for one request.
+  const review = async (id: number) =>
+    (await app.inject({ url: "/escalations", cookies: owner }))
+      .json()
+      .find((r: { id: number }) => r.id === id);
+  // The first request closed on hand back, because the owner had replied to it.
+  assert.equal((await review(1)).status, "CLOSED");
+  const { revision } = await review(2);
+  assert.equal((await command(2, "REPLY", revision)).statusCode, 409);
+  const said = (await command(2, "SAY", revision)).json();
+  const back = (await command(2, "BACK", said.seq)).json();
+  assert.equal(back.waiting, null);
   const end = (await app.inject({ url: "/messages", cookies: owner }))
     .json()
     .slice(-2);
-  assert.equal(end[0].reviewer, "Priya");
+  assert.equal(end[0].event, "SAY");
+  assert.equal(end[0].waiting, null);
   assert.equal(end[1].event, "BACK");
   await say(other, "@Maintenance help");
   assert.equal(calls.length, 4);
@@ -2162,11 +2173,19 @@ test("a note for one person follows them across groups and never reaches anyone 
     [],
   );
 });
-test("an owner can step into an answered chat, and every handover is audited", async (t) => {
+test("only an escalated request can be taken over, and every handover is audited", async (t) => {
   let calls = 0;
   const app = createApp(":memory:", async () => {
     calls++;
-    return { action: "ANSWER", reason: "GROUNDED", reply: "9 PM." };
+    return calls === 2
+      ? {
+          action: "ESCALATE",
+          reason: "APPROVAL_REQUIRED",
+          reply: "Checking.",
+          summary: "Wants the hall",
+          draft: "Approved.",
+        }
+      : { action: "ANSWER", reason: "GROUNDED", reply: "9 PM." };
   });
   t.after(() => app.close());
   const owner = await login(app),
@@ -2179,7 +2198,13 @@ test("an owner can step into an answered chat, and every handover is audited", a
     post("/messages", rahul, { id: crypto.randomUUID(), text });
   const inbox = async () =>
     (await app.inject({ url: "/escalations", cookies: owner })).json();
-  const message = (await say("@Society closing time?")).json().seq;
+  const answered = (await say("@Society closing time?")).json().seq;
+  assert.equal(
+    (await post("/escalations", owner, { message: answered })).statusCode,
+    404,
+  );
+  assert.deepEqual(await inbox(), []);
+  const message = (await say("@Society book the hall")).json().seq;
   for (const [cookies, code] of [
     [rahul, 404],
     [arjun, 404],
@@ -2191,10 +2216,10 @@ test("an owner can step into an answered chat, and every handover is audited", a
       code,
     );
   await say("@Society are you sure?");
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   let [review] = await inbox();
   assert.equal(review.status, "TAKEN_OVER");
-  assert.match(review.details.at(-1), /are you sure/);
+  assert.match(review.details.at(-1).text, /are you sure/);
   assert.equal(
     (
       await post("/escalations/" + review.id + "/resolve", owner, {
@@ -2204,9 +2229,9 @@ test("an owner can step into an answered chat, and every handover is audited", a
     ).statusCode,
     200,
   );
-  // Nothing was waiting for approval, so handing back closes it.
+  // The owner said nothing, so the request still needs an answer.
   [review] = await inbox();
-  assert.equal(review.status, "CLOSED");
+  assert.equal(review.status, "OPEN");
   assert.deepEqual(
     review.history.map((h: { actor: string; action: string }) => [
       h.actor,
@@ -2218,7 +2243,7 @@ test("an owner can step into an answered chat, and every handover is audited", a
     ],
   );
   await say("@Society thanks");
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 test("version 16 takeovers and decisions migrate into escalation states and history", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "states-")),

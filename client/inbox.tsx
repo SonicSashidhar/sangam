@@ -161,7 +161,12 @@ function Card({
   const [text, type] = useState("");
   const [busy, wait] = useState(false);
   const [error, fail] = useState(false);
-  const [checked, ack] = useState(0);
+  const replied = r.details.some((d) => !d.resident);
+  // The agent's handle only routes the message, so leave it out of the card.
+  const plain = (text: string) =>
+    text.toLowerCase().startsWith(r.handle.toLowerCase() + " ")
+      ? text.slice(r.handle.length).trim()
+      : text;
   // Submit against the exact version of the review the owner read.
   async function send(body: ReviewCommand) {
     if (busy) return;
@@ -181,16 +186,17 @@ function Card({
           "Review changed or agent busy. Check the active conversation and retry.",
         );
       else if (res.ok) {
-        if (body.action === "JOIN")
-          onSent("You’re assisting " + r.requester + ".", "Active");
+        if (body.action === "JOIN") onSent("", "Active");
         else if (body.action === "BACK")
           onSent(
-            r.draft ? "AI resumed. Review still pending." : "AI resumed.",
-            "Pending",
+            replied
+              ? "Request closed. The AI is answering again."
+              : "The AI is answering again. This request still needs your answer.",
+            replied ? "Resolved" : "Pending",
           );
         else {
           type("");
-          onSent("Reply sent to the chat.");
+          onSent(body.action === "SAY" ? "" : "Reply sent to the chat.");
         }
       } else throw Error();
     } catch {
@@ -201,19 +207,26 @@ function Card({
   }
   return (
     <div class="review">
-      <div class="reason">
-        {!r.draft
-          ? "You stepped in"
-          : r.reason === "APPROVAL_REQUIRED"
-            ? "Approval required"
-            : "Information needed"}
+      {r.status === "TAKEN_OVER" && (
+        <div role="status">
+          You’re assisting {r.requester}. The AI is paused.
+        </div>
+      )}
+      <div class="who">
+        <h2>{r.requester}</h2>
+        <div class="reason">
+          {!r.draft
+            ? "You stepped in"
+            : r.reason === "APPROVAL_REQUIRED"
+              ? "Approval required"
+              : "Information needed"}
+        </div>
       </div>
       {r.status === "TIMED_OUT" && (
         <div class="overdue">
           Overdue · {r.requester} was told you haven’t replied yet
         </div>
       )}
-      <h2>{r.requester}</h2>
       {r.chatRef && <small>Chat reference · {r.chatRef}</small>}
       <small>
         {r.roomName} · {r.agent} ·{" "}
@@ -224,13 +237,20 @@ function Card({
           minute: "2-digit",
         })}
       </small>
-      <blockquote>{r.question}</blockquote>
-      {r.details.map((detail) => (
-        <blockquote>{detail}</blockquote>
-      ))}
-      <b>Conversation summary</b>
-      {r.summary || r.question}
-      {r.history.map((h) => (
+      <blockquote>
+        {[{ name: r.requester, text: r.question }, ...r.details].map((m) => (
+          <div>
+            <strong>{m.name}</strong> {plain(m.text)}
+          </div>
+        ))}
+      </blockquote>
+      {r.summary && (
+        <>
+          <b>Summary</b>
+          {r.summary}
+        </>
+      )}
+      {(r.status === "CLOSED" ? r.history : []).map((h) => (
         <small>
           {h.actor} {done[h.action]} ·{" "}
           {new Date(h.time).toLocaleString("en-IN", {
@@ -243,37 +263,33 @@ function Card({
       ))}
       {r.status === "TAKEN_OVER" ? (
         <>
-          <label>
-            Reply as yourself
+          <form
+            class="answer"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (text.trim()) send({ action: "SAY", reply: text });
+            }}
+          >
             <textarea
+              rows={1}
+              aria-label={"Reply to " + r.requester}
+              placeholder={"Reply to " + r.requester}
               value={text}
               maxLength={limit}
               onInput={(e) => type(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
               disabled={busy}
             />
-          </label>
-          <div class="reviewActions">
-            <button
-              class="primary"
-              disabled={busy || !text.trim()}
-              onClick={() => send({ action: "SAY", reply: text })}
-            >
+            <button class="primary" disabled={busy || !text.trim()}>
               Send
             </button>
-            <button
-              disabled={busy || !text.trim()}
-              onClick={() => send({ action: "REPLY", reply: text })}
-            >
-              Send & finish
-            </button>
-          </div>
-          <small>
-            Finish sends your answer and resumes AI.{" "}
-            {r.draft
-              ? "Hand back alone keeps the review pending."
-              : "Hand back resumes AI without another message."}
-          </small>
+          </form>
           <button
+            class="handBack"
             disabled={busy || !!text.trim()}
             onClick={() => send({ action: "BACK" })}
           >
@@ -301,6 +317,12 @@ function Card({
         </>
       ) : (
         <>
+          {!mode && r.details.some((d) => d.resident) && (
+            <div class="stale">
+              {r.requester} added details after this was written. Check it still
+              fits.
+            </div>
+          )}
           <label>
             {!mode
               ? "Suggested reply"
@@ -340,22 +362,10 @@ function Card({
             </>
           ) : (
             <>
-              {!!r.revision && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={checked === r.revision}
-                    onChange={(e) =>
-                      ack(e.currentTarget.checked ? r.revision : 0)
-                    }
-                  />{" "}
-                  I checked the original draft against new details
-                </label>
-              )}
               <div class="reviewActions decide">
                 <button
                   class="primary"
-                  disabled={busy || !draft.trim() || checked !== r.revision}
+                  disabled={busy || !draft.trim()}
                   onClick={() =>
                     send(
                       edited

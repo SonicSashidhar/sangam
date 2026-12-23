@@ -6,6 +6,11 @@
 - Requests say who they are waiting for: the owner, or you.
 - Agent settings keep Save in reach and ask before discarding edits. Notes are compact, and editable boxes no longer look disabled.
 - Group info shows people first. The hint about what agents can read appears while mentioning one, and now says so accurately.
+- **Take over** appears only on requests the agent escalated, no longer on ordinary replies.
+- **Reply** replaces **Add details** and shows the quoted message, like other chat apps.
+- The takeover card is a short chat with one reply box. **Hand back to AI** closes the request if the owner replied and otherwise leaves it pending. **Send & finish** is gone.
+- A line above the suggested reply says when the resident added details later. It replaces the approval checkbox.
+- Summaries for owners are one or two sentences and use real dates.
 - The [walkthrough](docs/ux-walkthrough.md) shows the options compared and how to undo each change.
 
 ## v0.14.0 — Repeated search, personal notes and takeover states

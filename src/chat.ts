@@ -46,6 +46,7 @@ export type Review = {
   id: number;
   status: "OPEN" | "TIMED_OUT" | "TAKEN_OVER" | "CLOSED";
   agent: string;
+  handle: string;
   requester: string;
   question: string;
   reason: string;
@@ -53,7 +54,7 @@ export type Review = {
   summary: string;
   draft: string;
   revision: number;
-  details: string[];
+  details: { name: string; text: string; resident: boolean }[];
   sent: string | null;
   actor: string | null;
   action: Resolution["action"] | null;

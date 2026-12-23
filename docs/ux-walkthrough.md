@@ -1,89 +1,57 @@
-# UX walkthrough, v0.15
+# UX walkthrough
 
-Nine changes to existing screens. No new features, no server or database changes. Every option was judged at 360 × 640 with the demo data. "Chosen" pictures come from the finished app, so they include the other changes too.
+The screens from the [demo video](https://drive.google.com/file/d/1EYUD9Qyn3kkWuZbxACjZTyksWmyw1M1Y/view), in order. Priya is the society secretary and Nita is a resident. To open the same chats yourself, see [Try it](../README.md#try-it).
 
-**Undo everything:** `git switch codex/v0.14`
+## 0:09 · Create an agent
 
-## 1. One header style everywhere
+Priya fills in a short form in plain words, with one rule: "Ask me before confirming a booking." Save stays in reach while the form scrolls.
 
-![Header options](ux/1-header.png)
+![Agent setup form](ux/1-agent.jpg)
 
-- **Problem:** chats had a white header, while Inbox, Group info and My agents had a dark green one. Opening them felt like leaving the app.
-- **Options:** A, white header with the old tabs. B, underlined tabs. C, tabs that match the filter chips in the chat list.
-- **Chosen: C.** People have already used those chips on the first screen. A left two green tab styles in the app, and B added a third.
+## 0:34 · Invite Nita
 
-## 2. Approve comes first
+People come first in Group info. The invite link works only for Nita's number and can be shared on WhatsApp.
 
-![Review button options](ux/2-review-buttons.png)
+![Invite by link](ux/2-invite.jpg)
 
-- **Problem:** Take over, the rarer choice, sat above Approve.
-- **Options:** A, Take over as a link below. B, a 2 × 2 grid. C, Approve on its own row with the rest below.
-- **Chosen: C.** The usual answer is the largest target, and Decline is far from it. A hid a key human-in-the-loop action. B gave Decline the same weight as Approve, right beside it.
+## 1:05 · Ask in Hinglish
 
-## 3. Say who a request is waiting for
+Nita tags @Garden and gets a Hinglish answer. An AI label and the quoted question show who is replying, and to what.
 
-![Waiting options](ux/3-waiting.png)
+![Hinglish question and answer](ux/3-hinglish.jpg)
 
-- **Problem:** "Awaiting review" doesn't say who has to act, and it looked like part of the message.
-- **Options:** A, tighter lines. B, a divider with the status below the time. C, one tinted strip.
-- **Chosen: C.** It reads "Waiting for the owner", or "Waiting for you" for the owner, with the action beside it. It is easy to spot while scrolling. A kept the vague words, and B looked like a second message.
+## 1:14 · Approve a booking
 
-## 4. Show the agent hint when it matters
+Nita sees "Waiting for the owner". Priya sees the request, a summary and an editable reply, with Approve as the largest button.
 
-![Agent hint](ux/4-agent-hint.png)
+![Request in the inbox](ux/4-approval.jpg)
 
-- **Problem:** every group had a permanent line saying agents can search the group's messages. It took space and overstated it: agents get recent messages plus that person's own past questions.
-- **Options (compared without mock-ups):** keep it and correct it, move it to Group info only, or show it while mentioning an agent.
-- **Chosen:** show it while mentioning, with a longer version in Group info. You see it just before you share something. The newest message now also stays visible as the message box grows.
-- **Trade-off:** people who never mention an agent only see it in Group info.
+## 1:39 · Take over and hand back
 
-## 5. Agent settings: Save always in reach
+The inbox card becomes a small chat and the agent pauses. Both sides see when Priya joins and when she hands back.
 
-![Agent form options](ux/5-agent-form.png)
+![Priya helping Nita](ux/5-takeover.jpg)
 
-- **Problem:** Remove FAQ looked like the main button, and Save was below up to twelve FAQs. Going back lost edits without a warning.
-- **Options:** A, a fixed Save bar. B, Save in the header. C, Remove beside each label.
-- **Chosen: A.** Save sits near the thumb with Cancel beside it. B is harder to reach one-handed. C put Remove almost on top of the field.
-- **Also:** long purpose text wraps, and leaving with unsaved edits asks first. No field is covered when the phone keyboard is open.
+## 2:13 · Change today's hours
 
-## 6. Compact notes
+A private note changes the answer from 6 AM to 8 AM without editing the FAQ. Active notes are listed with a Delete button.
 
-![Notes options](ux/6-notes.png)
+![Group note and the new answer](ux/6-note.jpg)
 
-- **Problem:** note cards had different widths, and Delete was bigger than the note.
-- **Options:** A, full width with the large button. B, one row with a quiet Delete. C, B with the list above the form.
-- **Chosen: B.** More notes fit on a screen. C pushes the form further down with every note, and adding one is the main job here.
+## 2:53 · Add a second agent
 
-## 7. Editable boxes look editable
+Only the tagged agent replies. @Society later searches the chat to recall Nita's 12 guests.
 
-![Fields](ux/7-fields.png)
-![Desktop](ux/7-desktop.png)
+![Answer from chat history](ux/7-search.jpg)
 
-- **Problem:** the suggested reply was grey, like a locked field, so an owner might not realise they can edit it. On a computer, cards stretched across the whole screen.
-- **Options (compared without mock-ups):** add an "Edit" label, or make all fields white with one border.
-- **Chosen:** white fields. No extra words, and it matches the sign-in form. Cards are now 640 px wide at most.
+## 3:32 · When the owner is late
 
-## 8. People first in Group info
+Nita is told her private request is still open, and Priya's card is marked Overdue. The video shortens the 15-minute wait to 12 seconds.
 
-![Group info options](ux/8-group-info.png)
+![Overdue request](ux/8-timeout.jpg)
 
-- **Problem:** you had to scroll past Rename and other forms to see who is in the group.
-- **Options:** A, people first, then the forms. B, people and agents first, all forms last.
-- **Chosen: a mix.** Adding a person sits with People, and Rename moves to the end. A kept Rename too high. B hid Add, the first thing you need in a new group. "Make group admin" is now "Make admin", so it fits on one line.
+## 4:08 · Decide and check the record
 
-## 9. Sign-in describes the app
+Priya declines Sunday, and Nita sees "Declined by Priya". Resolved keeps who decided, when and what was sent.
 
-![Sign-in](ux/9-sign-in.png)
-
-- **Problem:** it said "Join the society chat" and named Gulmohar Heights, but the app also hosts shops, classes and clinics.
-- **Options (wording only):** name every kind of group, or describe the app in one line.
-- **Chosen:** one line. It also explains that a new number creates an account.
-
-## Left alone
-
-- **Chat list:** search, filters and shortcuts take about a third of a small screen. Hiding any of them makes a common action harder to find.
-- **Working indicator while an agent replies:** useful, but it is a new feature.
-
-## Checks
-
-After each change: type check, build and the browser tests for the screens (17 of 18). On the final version: all 18 browser tests, including a new check for the unsaved-edits prompt, and all 42 server tests. No paid evals were run, because prompts and server code did not change.
+![Declined request in Resolved](ux/9-audit.jpg)

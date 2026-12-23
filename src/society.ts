@@ -181,7 +181,7 @@ const searchTool: Anthropic.Tool = {
     additionalProperties: false,
   },
 };
-// Chosen by `npm run bench:search`. See docs/decisions.md, v0.14.0.
+// Chosen by `npm run bench:search`. See docs/decisions.md.
 export const searchLimit = 3;
 // Configure the DeepSeek client only when an API key is available.
 export function deepseek(key?: string, maxSearches = searchLimit) {

@@ -110,4 +110,4 @@ stateDiagram-v2
 
 Codex and Claude Code wrote most of the code, tests and documents. I set the scope, tried the app and made the product decisions, such as using only owner-written sources and limiting takeover to escalated requests.
 
-More: [feature guide](docs/guide.md) · [design decisions](docs/decisions.md) · [release notes](CHANGELOG.md)
+More: [UX walkthrough](docs/ux-walkthrough.md) · [feature guide](docs/guide.md) · [design decisions](docs/decisions.md) · [release notes](CHANGELOG.md)

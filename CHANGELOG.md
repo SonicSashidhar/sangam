@@ -11,7 +11,9 @@
 - The takeover card is a short chat with one reply box. **Hand back to AI** closes the request if the owner replied and otherwise leaves it pending. **Send & finish** is gone.
 - A line above the suggested reply says when the resident added details later. It replaces the approval checkbox.
 - Summaries for owners are one or two sentences and use real dates.
-- The [walkthrough](docs/ux-walkthrough.md) shows the options compared and how to undo each change.
+- `npm run demo` also loads the chats from the demo video.
+- The README covers setup, design, cost and known gaps. Longer walkthroughs moved to the [feature guide](docs/guide.md).
+- The [walkthrough](docs/ux-walkthrough.md) shows the options compared.
 
 ## v0.14.0 — Repeated search, personal notes and takeover states
 
